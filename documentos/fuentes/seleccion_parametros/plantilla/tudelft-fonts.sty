@@ -1,0 +1,26 @@
+\ifluatex
+  \RequirePackage{fontspec}
+\fi
+
+\if@fourier
+  \RequirePackage{tudelft-font-fourier}
+\else
+  \RequirePackage{tudelft-font-roboto}
+\fi
+
+\ifluatex
+  \IfFontExistsTF{Arial}{
+    \newfontfamily{\arial}{Arial}
+    \setsansfont[Scale=0.95]{Arial}
+  }{
+    \PackageError{\@currname}{The font Arial does not exist; please download it^^J
+      from: https://www.freedesktop.org/software/fontconfig/webfonts}
+  }
+\else
+  \usepackage{tgheros}
+  % replace slanted by italics, since TeX Gyre Heros does not have slanted
+  % https://golatex.de/viewtopic.php?p=110383
+  % https://tex.stackexchange.com/questions/692277/replacing-tt-italic-with-tt-slanted-at-latex-level
+  \LoadFontDefinitionFile{\f@encoding}{qhv}% force fd to load 
+  \DeclareFontShape{\f@encoding}{qhv}{m}{sl}{<->ssub*qhv/m/it}{}
+\fi

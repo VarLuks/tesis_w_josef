@@ -1,0 +1,618 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-nodecimaldot]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{url}
+
+\geometry{margin=2.3cm}
+\graphicspath{{figures/}}
+\hypersetup{colorlinks=true,linkcolor=blue!45!black,citecolor=blue!45!black,urlcolor=blue!55!black}
+\setlist{nosep,leftmargin=*}
+\renewcommand{\arraystretch}{1.15}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\title{Comparación reproducible de SQL Server 2025 en Windows y Linux\\
+y base experimental para optimización energética de configuraciones}
+\author{Autor: \underline{\hspace{8cm}}\\
+Institución: \underline{\hspace{7.2cm}}}
+\date{Resultados definitivos --- versión 2.0, agosto de 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Este trabajo compara de forma reproducible el rendimiento, la utilización de recursos y la eficiencia energética estimada de Microsoft SQL Server 2025 Developer sobre Windows 11 y Ubuntu 24.04, ejecutados de forma nativa en el mismo equipo físico. La carga se genera con YCSB 0.17.0 mediante JDBC y cada corrida contiene 50.000 operaciones medidas, precedidas por 50.000 operaciones de calentamiento. Se evaluaron cargas A--F, cinco niveles de concurrencia, tres escalas de datos y factores de memoria, densidad de índices, recuperación y compresión. Las ramas de paralelismo y \textit{tempdb} no se activaron al no observarse sus mecanismos de entrada. Se obtuvieron 98 escenarios definitivos válidos y emparejados por sistema operativo, además de un smoke por plataforma. En la mediana de los 98 pares, Linux presentó 28,6\% menos \textit{throughput}, 35,4\% más duración, 6,3\% menos latencia p95 de lectura y 57,9\% más latencia p95 de actualización que Windows. La caracterización clasificó las seis cargas como dominadas por I/O en ambos sistemas. La estimación CPU+RAM produjo una mediana de joules por operación 230,4\% mayor en Linux dentro del método CodeCarbon utilizado; debe tenerse en cuenta que 192 de 196 corridas definitivas duraron menos de 30 segundos. Además de la comparación entre sistemas, la matriz define el espacio de búsqueda y la estructura de datos para un futuro optimizador multiobjetivo capaz de recomendar memoria, \textit{fill factor}, recuperación, compresión y concurrencia según workload. Como existe una sola ejecución por combinación, el análisis es descriptivo y no estima significación estadística.
+\end{abstract}
+
+\noindent\textbf{Palabras clave:} SQL Server, YCSB, Windows, Linux, rendimiento, energía, CodeCarbon, diseño experimental.
+
+\section{Introducción}
+
+La configuración de un sistema gestor de bases de datos puede alterar simultáneamente el rendimiento y la energía necesaria para completar una cantidad dada de trabajo. Comparar solamente el tiempo de ejecución sería insuficiente: una configuración rápida puede usar mayor potencia instantánea y, aun así, consumir menos energía total; otra puede reducir potencia pero prolongar la ejecución. Por ello, el presente protocolo combina operaciones completadas, \textit{throughput}, percentiles de latencia, utilización de recursos y joules por operación.
+
+La comparación se realiza en arranque dual sobre el mismo Ryzen 5 5600X, con 6 núcleos físicos, 12 procesadores lógicos y 31,93~GB de RAM. Esta decisión elimina la mayor parte de la variación de hardware que aparecería al comparar dos máquinas, una máquina virtual con un sistema nativo o WSL con Linux nativo. Ubuntu 24.04 y la compilación 17.0.4065.4 de SQL Server 2025 CU7 forman una combinación soportada oficialmente \cite{mssqllinux2025}.
+
+\subsection{Pregunta de investigación}
+
+¿Cómo cambian el rendimiento, la latencia, el uso de CPU, memoria y almacenamiento, y la energía estimada por operación de SQL Server 2025 cuando se ejecutan cargas YCSB equivalentes en Windows 11 y Ubuntu 24.04 y se modifican parámetros que controlan memoria, índices, recuperación y paralelismo? ¿Cómo puede esta evidencia alimentar un algoritmo que recomiende configuraciones energéticamente eficientes bajo restricciones de rendimiento y latencia?
+
+\subsection{Contribución esperada}
+
+El aporte no es declarar un sistema operativo universalmente superior, sino producir evidencia reproducible y condicionada al equipo, la versión del motor, el \textit{binding} JDBC, el tamaño de datos, la mezcla de operaciones y el método de estimación energética. El protocolo conserva versiones, configuraciones, orden, fallos y datos crudos para permitir auditoría y repetición. Como segunda contribución, formaliza cada corrida como una observación de entrada--configuración--respuesta que podrá reutilizarse para aprender una función sustituta y buscar configuraciones sobre una frontera de Pareto entre energía, throughput y latencia.
+
+\section{Hipótesis}
+
+\begin{description}[style=nextline]
+  \item[H1 --- Sistema operativo.] A igual hardware, compilación de SQL Server, dataset, carga y concurrencia, Windows y Linux presentarán diferencias medibles de \textit{throughput}, latencia y utilización de recursos.
+  \item[H2 --- Memoria.] Reducir \code{max server memory} por debajo del conjunto de trabajo aumentará lecturas físicas, latencia y energía por operación, especialmente en las cargas B, C y E.
+  \item[H3 --- \textit{Fill factor}.] Disminuir el \textit{fill factor} reducirá divisiones de página bajo escrituras, pero disminuirá la densidad del índice y puede aumentar lecturas; por ello, el óptimo puede ser intermedio.
+  \item[H4 --- Recuperación.] El intervalo de recuperación alterará la distribución de \textit{checkpoints}, páginas sucias, escritura del registro y energía en A, D y F.
+  \item[H5 --- Paralelismo condicionado.] MAXDOP y el umbral de costo producirán efectos solo si los planes reales contienen operadores paralelos. Una ausencia de paralelismo se interpretará como mecanismo no activado y no como prueba de irrelevancia general.
+  \item[H6 --- Interacciones.] Los efectos de memoria, \textit{fill factor} e intervalo de recuperación dependerán del workload y podrán interactuar entre sí.
+\end{description}
+
+\section{Plataforma y control de reproducibilidad}
+
+\begin{table}[H]
+\centering
+\caption{Elementos congelados del laboratorio.}
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+Elemento & Valor o política \\
+\midrule
+Hardware & Ryzen 5 5600X; 6 núcleos/12 hilos; 31,93~GB RAM \\
+Sistemas & Windows 11 y Ubuntu 24.04, ambos nativos en arranque dual \\
+Motor & SQL Server 2025 Developer CU7, compilación 17.0.4065.4 \\
+Instancia & \code{YCSB2025}, aislada en \code{127.0.0.1:14330} \\
+Cliente & YCSB 0.17.0, Temurin 8u492 y JDBC 13.4.0.jre8 \\
+Energía & CodeCarbon 3.2.9, modo máquina, offline, PRY, muestreo de 1~s \\
+Base & \code{ycsb}, recuperación SIMPLE, archivos predimensionados y crecimiento fijo \\
+Caché & Perfil principal de caché caliente; caché fría separada \\
+Versionado & URL, SHA-256, manifiesto de JAR y configuración por corrida \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Antes de medir se verifican compilación, edición, puerto, JAR, configuración, dataset, backend energético y al menos 120~GB libres. Las instancias preexistentes quedan fuera de alcance. Cada corrida parte de un backup canónico cuya cardinalidad, tamaño y suma de comprobación se validan. Los intentos fallidos se conservan con estado y causa; no se eliminan como valores atípicos.
+
+\subsection{Aislamiento físico por sistema operativo}
+
+No se define una partición compartida desde la cual ambos motores trabajen durante las mediciones. Cada sistema operativo dispone de su propia instalación nativa de SQL Server y de sus propios archivos de datos, registro y backup. En Windows se creó una tercera instancia denominada \code{YCSB2025}; las instancias preexistentes \code{MSSQLSERVER} y \code{MSSQLSERVER01} permanecen intactas. En Ubuntu se aprovisiona otra instalación Developer independiente. La coincidencia del nombre lógico y del puerto no implica que se comparta un proceso, una instancia o un archivo físico.
+
+\begin{table}[H]
+\centering
+\caption{Separación de instalaciones y almacenamiento.}
+\begin{tabularx}{\linewidth}{@{}lYY@{}}
+\toprule
+Elemento & Windows 11 & Ubuntu 24.04 \\
+\midrule
+Motor & Instancia con nombre \code{YCSB2025} & Servicio nativo \code{mssql-server} \\
+Conexión & \code{127.0.0.1:14330} & \code{127.0.0.1:14330} \\
+Datos y log & Volumen NTFS local de Windows & Sistema de archivos local de Ubuntu \\
+Backups de trabajo & \path{C:\Program Files\Microsoft SQL Server\MSSQL17.YCSB2025\MSSQL\Backup\YCSB-Lab} & \path{/var/opt/mssql/backup/ycsb-lab} \\
+Uso de partición compartida & Solo transporte fuera de la medición & Solo transporte fuera de la medición \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Este aislamiento evita introducir como factor no controlado el controlador del sistema de archivos contrario, una partición compartida o el rendimiento de un dispositivo removible. Antes de medir, cada motor lee y escribe únicamente en el almacenamiento local de su sistema operativo. La equivalencia experimental se establece mediante versiones, configuración, cardinalidad, contenido lógico, orden de ejecución y sumas SHA-256, no mediante el uso simultáneo del mismo archivo físico.
+
+\subsection{Calibración única y transferencia de datasets canónicos}
+
+La calibración se realiza una sola vez en Windows. Primero carga una muestra de un millón de registros, mide bytes reales por fila y calcula la cardinalidad necesaria para aproximar 4, 16 y 32~GB. Luego crea los backups comprimidos y verificados \code{ycsb\_resident.bak}, \code{ycsb\_frontier.bak} y \code{ycsb\_over\_ram.bak}. El archivo \path{config/calibration.lock.json} registra cardinalidad, bytes usados y asignados, ubicación, SHA-256, versión del software y huella de configuración.
+
+Después de completar la calibración se copian los tres archivos \code{.bak} y el lock de calibración hacia Ubuntu. Una partición accesible por ambos sistemas, un disco externo o una transferencia de red pueden utilizarse como canal de transporte; ese medio no se utiliza durante el benchmark. Ya iniciado Ubuntu, los backups se copian al directorio local \path{/var/opt/mssql/backup/ycsb-lab}, se asignan al servicio \code{mssql}, se recalculan sus SHA-256 y se comparan con el lock. Ubuntu no vuelve a ejecutar \code{calibrate}: restaura exactamente los backups originados en Windows, reubicando los archivos de datos y log en rutas Linux mediante \code{WITH MOVE} cuando corresponda.
+
+El flujo de procedencia es, por tanto:
+\begin{center}
+\fbox{\parbox{0.92\linewidth}{\centering
+Muestra Windows $\rightarrow$ cálculo bytes/fila $\rightarrow$ tres datasets $\rightarrow$ backups con CHECKSUM\\
+$\rightarrow$ SHA-256 y \code{calibration.lock.json} $\rightarrow$ copia a Ubuntu $\rightarrow$ verificación SHA-256\\
+$\rightarrow$ restauración local antes de cada corrida en ambos sistemas.}}
+\end{center}
+
+La copia bit a bit garantiza que ambos sistemas parten del mismo contenido lógico. Después de restaurar se vuelven a comprobar cantidad de filas y tamaño. La ruta física final puede diferir entre NTFS y el sistema de archivos Linux sin alterar la identidad del backup de origen. Los backends energéticos se registran por sistema operativo y no forman parte de la identidad del dataset.
+
+La calibración de preparación finalizó correctamente el 5 de agosto de 2026. La muestra de 1.000.000 de filas ocupó 1.775.140.864 bytes útiles, equivalentes a 1.775,140864 bytes por registro. Con esa medición se congelaron las cardinalidades del Cuadro~\ref{tab:calibracion-real}. Estos valores describen los insumos del experimento y no constituyen resultados de rendimiento.
+
+\begin{table}[H]
+\centering
+\caption{Datasets canónicos obtenidos durante la calibración.}
+\label{tab:calibracion-real}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Dataset & Filas verificadas & Usado (GiB) & Asignado (GiB) \\
+\midrule
+\code{resident} & 2.419.508 & 3,961 & 4,000 \\
+\code{frontier} & 9.678.032 & 16,028 & 16,500 \\
+\code{over\_ram} & 19.356.063 & 31,747 & 32,000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Los tres backups fueron creados con \code{CHECKSUM}, validados mediante \code{RESTORE VERIFYONLY} y registrados con SHA-256 completo en \path{config/calibration.lock.json}. La coincidencia de esas sumas es condición necesaria para aceptar la copia transferida a Ubuntu.
+
+\section{Diseño de carga}
+
+\subsection{Workloads YCSB}
+
+YCSB permite controlar mezcla, cantidad de operaciones y número de hilos \cite{cooper2010,ycsb017}. Se mantienen las definiciones canónicas:
+
+\begin{table}[H]
+\centering
+\caption{Cargas y mecanismos observados.}
+\begin{tabularx}{\linewidth}{@{}c l Y@{}}
+\toprule
+Carga & Mezcla & Mecanismo principal \\
+\midrule
+A & 50\% lectura, 50\% actualización & Equilibrio entre buffer, CPU, log e I/O aleatorio \\
+B & 95\% lectura, 5\% actualización & Beneficio de caché y presión de memoria \\
+C & 100\% lectura & Lectura pura; separa buffer/I/O del costo de log \\
+D & 95\% lectura reciente, 5\% inserción & Localidad temporal, log e inserciones \\
+E & 95\% \textit{scan}, 5\% inserción & I/O, memoria y posible activación de planes costosos \\
+F & 50\% lectura, 50\% \textit{read-modify-write} & Bloqueos, CPU, buffer y log \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Justificación de 50.000 operaciones}
+
+La unidad de trabajo medida será fija: \code{operationcount=50000}. YCSB reparte ese total entre los hilos; no son 50.000 operaciones por hilo. El criterio de terminación es la cantidad de operaciones intentadas, no el tiempo. Así, todas las configuraciones reciben el mismo volumen nominal de trabajo y la duración pasa a ser una variable dependiente. Esta elección simplifica la interpretación de \textit{throughput}, energía total y joules por operación, y evita que una configuración más rápida ejecute más trabajo únicamente por haber usado una ventana temporal fija.
+
+La selección de 50.000 es deliberadamente pragmática: mantiene viable una matriz definitiva limitada a 109 candidatos por sistema operativo. Antes de cada medición se ejecutan 50.000 operaciones de calentamiento, que no se incluyen en energía ni latencia reportadas. Debe verificarse que el total YCSB coincida con 50.000 y separarse operaciones exitosas y fallidas.
+
+Esta cantidad tiene una limitación explícita. Una configuración rápida puede completarla en pocos segundos, reduciendo el número de muestras energéticas. La ejecución única tampoco corrige la baja resolución temporal. Por ello se informarán la duración y el número de muestras de cada corrida; si hay menos de 30 muestras de un segundo, las métricas energéticas se marcarán como de resolución insuficiente y no sostendrán por sí solas una conclusión entre sistemas operativos. El rendimiento y las latencias sí se conservarán, junto con dicha advertencia.
+
+\subsection{Concurrencia y alcance empresarial}
+
+Una empresa mediana se define normalmente por magnitud organizacional; Eurostat ubica en esa categoría a las organizaciones con 50--249 personas empleadas \cite{eurostatSize}. Esa cifra no determina cuántas consultas llegan simultáneamente a la base. El uso depende de aplicaciones, integraciones, automatizaciones, horarios pico, \textit{think time} y operaciones SQL generadas por cada acción. Además, un hilo YCSB opera en lazo cerrado y sin pausa humana, por lo que no equivale a un empleado conectado. SQL Server trata cada conexión como una sesión independiente y una aplicación puede mantener varias conexiones \cite{mssqlblocking}.
+
+Se adopta la escalera \(T=\{1,6,12,24,48\}\) hilos:
+
+\begin{itemize}
+  \item \textbf{1}: control serial y costo mínimo de coordinación;
+  \item \textbf{6}: un hilo por núcleo físico del Ryzen 5 5600X;
+  \item \textbf{12}: un hilo por procesador lógico, punto de ocupación nominal del equipo;
+  \item \textbf{24}: dos hilos por procesador lógico, carga empresarial representativa sostenida que introduce cola sin ser extrema;
+  \item \textbf{48}: cuatro hilos por procesador lógico, aproximación a un pico y prueba de saturación.
+\end{itemize}
+
+La elección es una envolvente reproducible y relativa al hardware, no una estadística universal de empresas medianas. Los niveles 24 y 48 son cercanos a los escalones de 25 y 50 hilos recomendados para explorar capacidad cerrada en el diseño previo \cite{disenoInterno}. Veinticuatro hilos se usa en las fases que requieren una única concurrencia representativa; la fase baseline recorre los cinco niveles para localizar la rodilla en la que el \textit{throughput} deja de crecer, la latencia se acelera o aparecen esperas. El paralelismo intra-consulta se distingue de la concurrencia entre sesiones: un plan paralelo puede usar varios workers para una solicitud y queda sujeto a disponibilidad y MAXDOP \cite{mssqlQueryArchitecture}.
+
+Si en el futuro se desea representar usuarios humanos, deberá modelarse mediante la ley de Little,
+\begin{equation}
+N=X(R+Z), \qquad \text{ops/s}\approx kX,
+\end{equation}
+donde \(N\) es la población concurrente, \(X\) la tasa de acciones, \(R\) el tiempo de respuesta, \(Z\) el tiempo de pensamiento y \(k\) las operaciones de base por acción. Esa extensión no forma parte del experimento actual de capacidad cerrada.
+
+\subsection{Escala del dataset}
+
+La calibración carga una muestra de un millón de registros, calcula bytes reales por fila y congela tres datasets:
+
+\begin{table}[H]
+\centering
+\caption{Dominios del tamaño de datos.}
+\begin{tabularx}{\linewidth}{@{}l c Y@{}}
+\toprule
+Nivel & Objetivo & Justificación \\
+\midrule
+Residente & 4~GB & Debe caber holgadamente en el buffer; enfatiza CPU y RAM \\
+Frontera & 16~GB & Se aproxima al valor base de memoria SQL y maximiza sensibilidad al reemplazo de páginas \\
+Sobre-RAM & 32~GB & Supera el límite de memoria SQL y fuerza mayor participación del almacenamiento \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Los tamaños se verifican físicamente después de cargar; no se infieren solo del \code{recordcount}. La base se restaura al mismo estado antes de cada corrida. Para evitar divergencia de contenido, Ubuntu consume los backups calibrados en Windows y no genera una segunda población aleatoria de registros.
+
+\section{Factores, dominios y justificación}
+
+Durante el cribado se cambia un solo factor y el resto vuelve al baseline: 16.384~MB de memoria, \textit{fill factor} 100, recuperación 0, MAXDOP 0, umbral 5, compresión NONE y cuatro archivos de \textit{tempdb}. Los factores y niveles son:
+
+\begin{longtable}{@{}p{0.24\linewidth}p{0.20\linewidth}p{0.49\linewidth}@{}}
+\caption{Factores experimentales y razón de modificación.}\\
+\toprule
+Factor & Dominio & Justificación \\
+\midrule
+\endfirsthead
+\toprule
+Factor & Dominio & Justificación \\
+\midrule
+\endhead
+\code{max server memory} & 8.192, 16.384, 24.576~MB & Cruza presión alta, frontera y memoria amplia sin entregar toda la RAM física al motor. Permite observar buffer pool, lecturas físicas, PLE y energía. SQL Server tiende a usar memoria para cachear páginas, por lo que debe limitarse dejando espacio al SO y a YCSB \cite{mssqlMemory}. \\
+\textit{Fill factor} & 80, 90, 100\% & Explora el intercambio entre espacio libre para disminuir \textit{page splits} y menor densidad que aumenta tamaño y lecturas. Se reconstruye el índice para aplicar cada nivel. \\
+\code{recovery interval} & 0, 5, 10~min & Modifica la distribución de \textit{checkpoints} y páginas sucias bajo escrituras. Se usa en A, D y F; no se confunde con cambio del modelo SIMPLE. \\
+MAXDOP & 0, 1, 2, 4 & Evalúa uso de CPU por planes paralelos. Se activa solo si el plan real muestra paralelismo; 0 es control automático, 1 fuerza serial y 2/4 limitan grados crecientes. \\
+Umbral de costo & 5, 25, 50 & Cambia cuándo el optimizador puede considerar paralelismo. Solo tiene sentido si MAXDOP permite paralelismo y los costos cruzan los umbrales. Microsoft advierte que las consultas OLTP simples suelen no justificar coordinación paralela \cite{mssqlQueryArchitecture}. \\
+Archivos de \textit{tempdb} & 1, 4 & Estudia contención de asignación; solo se ejecuta si aparecen esperas PAGELATCH relevantes. Se igualan tamaño y crecimiento para aislar cantidad. \\
+Compresión & NONE, ROW, PAGE & Contrasta menor almacenamiento e I/O con mayor trabajo de CPU. Se estudia por separado para no confundirla con densidad inicial del índice. \\
+Dataset & 4, 16, 32~GB & Cambia la relación entre conjunto de trabajo y memoria disponible. \\
+Hilos YCSB & 1, 6, 12, 24, 48 & Recorre serial, núcleos físicos, procesadores lógicos, sobre-suscripción moderada y pico. \\
+Workload & A, B, C, D, E, F & Activa mecanismos diferentes de lectura, actualización, inserción, \textit{scan} y bloqueo. \\
+Sistema operativo & Windows, Linux & Factor principal, evaluado sobre el mismo equipo y con manifiestos equivalentes. \\
+\bottomrule
+\end{longtable}
+
+El diseño factorial posterior utiliza \(2^3\): memoria \(\{8192,24576\}\)~MB, \textit{fill factor} \(\{80,100\}\) y recuperación \(\{0,10\}\)~min. Estos factores se seleccionan porque sus mecanismos se activan con CRUD YCSB sin depender necesariamente de paralelismo intra-consulta.
+
+\subsection{Relación entre factores y recursos físicos}
+
+Los parámetros no ``asignan'' por sí mismos más hardware; cambian el mecanismo que puede convertirse en presión sobre un recurso. La Tabla~\ref{tab:factor-hardware} declara el efecto esperado que después debe verificarse con métricas. Una flecha ascendente expresa presión potencial, no un resultado anticipado.
+
+\begin{longtable}{@{}p{0.20\linewidth}p{0.22\linewidth}p{0.51\linewidth}@{}}
+\caption{Recursos de hardware afectados por cada dimensión experimental.}\label{tab:factor-hardware}\\
+\toprule
+Dimensión modificada & Recurso más sensible & Mecanismo que se pretende observar \\
+\midrule
+\endfirsthead
+\toprule
+Dimensión modificada & Recurso más sensible & Mecanismo que se pretende observar \\
+\midrule
+\endhead
+Hilos YCSB & CPU; después disco/log & Más solicitudes simultáneas ocupan schedulers y generan colas. Al saturar CPU, el throughput deja de crecer; con escrituras también aumentan flushes del log e I/O. La RAM solo crece secundariamente por conexiones y páginas activas. \\
+Dataset 4/16/32~GB & RAM y disco & Al dejar de caber el conjunto activo en el buffer pool aumentan fallos de caché, lecturas físicas, latencia de almacenamiento y energía por operación. \\
+\code{max server memory} & RAM y disco & Un límite bajo reduce páginas cacheadas y eleva lecturas físicas; uno alto reduce I/O pero deja menos memoria al SO y a YCSB. El efecto de CPU es indirecto. \\
+\textit{Fill factor} & Disco, log y RAM & Más espacio libre puede reducir \textit{page splits} en escrituras, pero agranda el índice: ocupa más disco y buffer, y las lecturas pueden tocar más páginas. \\
+\code{recovery interval} & Disco/log & Cambia la frecuencia y concentración de checkpoints. Se buscan ráfagas de escritura, páginas sucias y latencia; el costo de CPU es secundario. \\
+MAXDOP y umbral & CPU; memoria de ejecución & MAXDOP distribuye una consulta elegible entre workers; el umbral decide cuándo considerarlo. Puede reducir duración o aumentar coordinación y CPU. No afecta si no hay plan paralelo. \\
+Archivos de \textit{tempdb} & CPU en espera y disco & Varios archivos pueden repartir asignaciones y reducir PAGELATCH; no aceleran una carga que no usa o no contiende en \textit{tempdb}. \\
+Compresión & CPU frente a RAM/disco & ROW/PAGE consumen más CPU para codificar y decodificar, pero reducen páginas, I/O y ocupación del buffer. Es un intercambio, no una mejora garantizada. \\
+Workload A--F & CPU, RAM, disco/log y red local & La mezcla determina si predominan caché, escrituras de log, inserts, scans o bloqueos. SCAN puede devolver más datos por operación y aumentar tráfico de loopback. \\
+Sistema operativo & CPU, RAM, almacenamiento y red & Cambian scheduler, sistema de archivos, cachés, drivers y pila TCP local. El hardware físico permanece fijo; se mide la interacción software--hardware. \\
+\bottomrule
+\end{longtable}
+
+La red es secundaria porque JDBC usa \code{127.0.0.1}; lo medido es tráfico de \textit{loopback}, no capacidad de la interfaz Ethernet o Wi-Fi.
+
+\paragraph{Guía práctica de interpretación.}
+Al aumentar los \textbf{hilos}, debe observarse primero CPU y colas de scheduler; cuando el throughput se aplana, el sistema llegó a una rodilla de saturación. Al aumentar el \textbf{dataset}, el indicador clave es si deja de caber en RAM: crecen lecturas físicas y latencia de disco. Al aumentar \textbf{max server memory}, se espera menos I/O por mejor caché, pero queda menos RAM para el sistema operativo. Al aumentar el \textbf{fill factor} hacia 100, el índice ocupa menos páginas, aunque dispone de menos espacio libre y puede producir más divisiones bajo escrituras. Al aumentar el \textbf{recovery interval}, los checkpoints pueden ser menos frecuentes pero más concentrados, modificando ráfagas de escritura y latencia del log. Al aumentar \textbf{MAXDOP} o reducir el \textbf{cost threshold}, pueden usarse más workers y CPU solo si existe un plan paralelo. Al aumentar los \textbf{archivos de tempdb}, solo se espera beneficio cuando existe contención de asignación. Al pasar de \textbf{NONE} a \textbf{ROW/PAGE}, la compresión intercambia más CPU por menor ocupación de RAM y disco. Estas relaciones son hipótesis de mecanismo; deben confirmarse con throughput, p95, CPU, RAM, I/O y waits.
+
+\section{Ejecución única, aleatorización y tamaño de la matriz}
+
+Cada combinación se ejecuta una vez por sistema operativo. Esta decisión permite cubrir workloads, concurrencias, datasets y niveles de configuración dentro del límite operativo de ocho horas por SO, pero elimina la replicación. En consecuencia, no se estimarán desviación estándar, CV, IQR, intervalos bootstrap, valores $p$ ni potencia estadística. Los resultados describirán exclusivamente las observaciones obtenidas y cualquier diferencia deberá interpretarse como evidencia condicionada al equipo y momento de ejecución, no como una estimación poblacional.
+
+La semilla 20260803 genera un orden pseudoaleatorio reproducible dentro de cada fase y ambos sistemas reciben la misma secuencia lógica. Debido al arranque dual, se ejecutan primero todas las corridas Windows y luego todas las Linux. Esta decisión evita reinicios constantes, pero introduce una posible confusión entre sistema operativo y deriva temporal o térmica. Para reducirla se registran plan energético, procesos, temperatura disponible, fecha y configuración antes de cada corrida; la limitación permanece explícita.
+
+\begin{table}[H]
+\centering
+\caption{Matriz definitiva limitada por tiempo y evidencia previa.}
+\begin{tabularx}{\linewidth}{@{}lYrr@{}}
+\toprule
+Fase & Diseño & Por SO & Ambos SO \\
+\midrule
+Smoke & Una validación completada, conservada y excluida de \code{all} & 1 previa & 2 previas \\
+Caracterización & A--F, 24 hilos, una ejecución & 6 & 12 \\
+Baseline & A/B/C/F $\times$ 5 concurrencias $\times$ 1 & 20 & 40 \\
+Datasets & C/A/F $\times$ 3 tamaños $\times$ 1 & 9 & 18 \\
+Cribado & Memoria, densidad, recuperación y CPU condicionada & 37 & 74 \\
+Factorial & $2^3 \times$ C/A/F $\times$ 1 & 24 & 48 \\
+Extendida & \textit{tempdb} condicionado y compresión & 13 & 26 \\
+\midrule
+Campaña restante máxima & Incluye ramas condicionadas & \textbf{109} & \textbf{218} \\
+Evidencia total al finalizar & Campaña máxima + smoke previo & \textbf{110} & \textbf{220} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\clearpage
+Las 109 candidatas por SO no son un número arbitrario. Se obtienen de: caracterización \(6=6\text{ workloads}\); baseline \(20=4\text{ workloads}\times5\text{ concurrencias}\); datasets \(9=3\text{ workloads}\times3\text{ tamaños}\); cribado \(37=(3\times4)_{\rm memoria}+(3\times3)_{\rm fill}+(3\times3)_{\rm recovery}+(4\times1)_{\rm MAXDOP}+(3\times1)_{\rm umbral}\); factorial \(24=2^3\times3\text{ workloads}\); y extendida \(13=(2\text{ archivos}\times2\text{ workloads})+(3\text{ compresiones}\times3\text{ workloads})\). Por tanto,
+\[
+6+20+9+37+24+13=109.
+\]
+Cada combinación responde una pregunta distinta; eliminar una significa dejar sin observar un workload, una concurrencia, una escala o un nivel de configuración. Se usa una sola ejecución por combinación para privilegiar cobertura de mecanismos dentro del límite temporal. Es un compromiso de alcance, no una justificación estadística de \(n=1\).
+
+El número 109 es un máximo: las siete corridas de MAXDOP/umbral solo se habilitan si aparece un plan paralelo y las cuatro de \textit{tempdb} solo si aparece contención. Sin ambos mecanismos se ejecutarían 98 por SO; con solo paralelismo, 105; con solo contención, 102; y con ambos, 109. La matriz máxima contiene 10.900.000 operaciones medidas y otras 10.900.000 de calentamiento entre ambos sistemas, sin contar los smoke ya archivados. El estimador estático calcula 3,14 horas por SO; se admite margen hasta ocho horas por restauraciones e instrumentación. Al alcanzar la reserva de veinte minutos el orquestador deja de iniciar corridas nuevas y conserva el estado para \code{--resume}.
+
+\subsection{Smoke ya ejecutado}
+
+Se conserva una validación completa por sistema operativo. Sus identificadores son:
+\begin{itemize}
+  \item Windows: \path{windows-smoke-smoke-wA-t01-r01};
+  \item Linux: \path{linux-smoke-smoke-wA-t01-r01}.
+\end{itemize}
+Ambas procesaron 50.000 operaciones medidas, además del calentamiento, terminaron con código 0 y estado \code{complete}. Windows registró 20.338~ms y 2.458,45~ops/s. Linux registró 39.450~ms y 1.267,43~ops/s. Estos valores demuestran que funcionaron restauración/carga, JDBC, YCSB, colectores, CodeCarbon y persistencia de evidencia, pero \textbf{no se interpretan como resultado Windows--Linux}: el smoke usa solo 50.000 filas, un hilo, una única ejecución y backends de energía de tipo fallback diferentes. La configuración activa mantiene \path{smoke.repetitions=0}, de modo que \code{all} no lo borra ni lo repite.
+
+\section{Secuencia experimental}
+
+El orden de fases es fijo; solo se aleatorizan los escenarios dentro de cada fase:
+
+\begin{enumerate}
+  \item \textbf{Preflight}: valida versiones, hashes, configuración, secretos, espacio y backend energético.
+  \item \textbf{Bootstrap y aprovisionamiento}: prepara dependencias e instancia aislada. No toca las instancias existentes.
+  \item \textbf{Calibración}: estima bytes/fila, crea 4/16/32~GB y congela backups.
+  \item \textbf{Transferencia Windows--Linux}: copia los tres backups y el lock, verifica SHA-256 y ubica una copia local bajo control del servicio \code{mssql}; no recalibra.
+  \item \textbf{Smoke}: comprueba el circuito completo con 50.000 filas y 50.000 operaciones; se conserva como validación funcional y no se mezcla con la campaña definitiva.
+  \item \textbf{Caracterización}: ejecuta A--F y clasifica predominio de CPU, RAM, I/O y bloqueos; activa o desactiva ramas condicionadas.
+  \item \textbf{Baseline}: obtiene la curva de concurrencia A/B/C/F en 1, 6, 12, 24 y 48 hilos.
+  \item \textbf{Datasets}: prueba C/A/F sobre 4, 16 y 32~GB a 24 hilos.
+  \item \textbf{Cribado}: cambia un factor por vez y restaura el baseline entre familias.
+  \item \textbf{Factorial}: estima efectos e interacciones de memoria, \textit{fill factor} y recuperación.
+  \item \textbf{Extendida}: prueba \textit{tempdb} solo con contención y compresión como estudio separado.
+  \item \textbf{Análisis}: normaliza, valida, resume y contrasta los datos sin borrar fallos ni atípicos.
+\end{enumerate}
+
+Cada corrida sigue la misma máquina de estados: restaurar backup; verificar filas y tamaño; aplicar la configuración; esperar 15~s; capturar SQL antes; ejecutar 50.000 operaciones de calentamiento; obtener o reutilizar una línea de reposo comparable de 60~s; medir 50.000 operaciones; capturar SQL después; etiquetar estado; enfriar 30~s. El inicio y fin de CodeCarbon deben rodear únicamente la ejecución medida.
+
+\section{Variables de respuesta e instrumentación}
+
+\begin{table}[H]
+\centering
+\caption{Mediciones por corrida.}
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+Fuente & Variables \\
+\midrule
+YCSB & Operaciones intentadas, exitosas y fallidas; duración; ops/s; media, p50, p95, p99 y máximo por READ, UPDATE, INSERT, SCAN y READ-MODIFY-WRITE \\
+Sistema común & CPU total y por núcleo; RAM usada/disponible; bytes de lectura/escritura; red; CPU y RSS de SQL/YCSB \\
+Windows & PerfMon de CPU, memoria, disco, red y proceso \code{sqlservr} \\
+Linux & \code{pidstat}, \code{iostat} y \code{sar} \\
+SQL Server & Configuración efectiva, memoria, schedulers, waits, I/O virtual, PLE, lecturas, \textit{lazy writes}, conexiones, planes, paralelismo y PAGELATCH \\
+CodeCarbon & Energía total de CPU+RAM; duración; backend; CO$_2$eq contextual \\
+Entorno & Procesos, temperaturas disponibles y plan de energía/gobernador \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+CodeCarbon intenta usar medición disponible y, cuando no existe, estima CPU a partir de TDP y carga; la RAM se obtiene mediante un modelo \cite{codecarbonMethod}. Windows declaró \code{windows\_cpu\_load\_or\_vendor\_tool} y Linux \code{linux\_cpu\_load\_fallback}. Los valores CPU+RAM se comparan directamente dentro del método empleado y el modo declarado por cada SO se conserva como condición de interpretación. CO$_2$eq se mantiene solo como contexto.
+
+Las métricas derivadas son:
+\begin{align}
+E_{\mathrm{J}} &= E_{\mathrm{kWh}}\,3{,}600{,}000,\\
+E_{\mathrm{inc}} &= E_{\mathrm{medida}}-P_{\mathrm{idle}}t,\\
+\mathrm{J/op} &= E_{\mathrm{inc,J}}/N_{\mathrm{ok}},\\
+\mathrm{ops/J} &= N_{\mathrm{ok}}/E_{\mathrm{inc,J}},\\
+\mathrm{EDP} &= E_{\mathrm{inc,J}}\,t.
+\end{align}
+
+\section{Plan de análisis estadístico}
+
+La unidad experimental es una corrida completa. Para cada combinación de SO, workload, dataset, hilos y factores se conservará una observación por plataforma. El análisis incluirá:
+
+\begin{enumerate}
+  \item validación de esquema, identificadores, cantidad de operaciones y backend energético;
+  \item valor observado de \textit{throughput}, latencias y energía por escenario;
+  \item diferencia absoluta y relativa Linux--Windows para cada combinación equivalente;
+  \item razón Linux/Windows, cuando el denominador sea válido y distinto de cero;
+  \item marcas de resolución energética, fallos, gates y diferencias de backend;
+  \item efectos absolutos y relativos sobre ops/s, p95, p99, J/op y EDP;
+  \item contrastes factoriales descriptivos de efectos principales e interacciones, sin error residual ni prueba de significación;
+  \item análisis de sensibilidad excluyendo solo corridas que no cumplan las reglas predefinidas, nunca por conveniencia del resultado.
+\end{enumerate}
+
+Las ejecuciones fallidas se marcarán, investigarán y conservarán. Con una observación por combinación no es posible identificar estadísticamente valores atípicos ni estimar estabilidad. No se calcularán resúmenes de dispersión artificiales; las tablas mostrarán el valor observado, su estado y la diferencia descriptiva entre los dos sistemas.
+
+\section{Amenazas a la validez}
+
+\begin{description}[style=nextline]
+  \item[Validez interna.] Se controlan hardware, versiones, backups, configuración, caché, orden y enfriamiento. Persisten posibles variaciones de temperatura, servicios del SO y estimación energética.
+  \item[Validez de constructo.] Los hilos YCSB representan clientes activos sin \textit{think time}; no equivalen a empleados. Las cargas CRUD no reproducen por completo un ERP, BI o procesos batch.
+  \item[Validez estadística.] Una ejecución por combinación no permite inferencia ni cuantificar variabilidad entre repeticiones. Se informará esta restricción y no se forzarán conclusiones energéticas cuando la ventana sea insuficiente.
+  \item[Validez externa.] Los hallazgos aplicarán al hardware, versiones, datasets y workloads declarados. No se extrapolarán directamente a todas las empresas o servidores.
+  \item[Medición energética.] CodeCarbon puede emplear modos de estimación distintos según el SO. El modo registrado debe considerarse al interpretar la magnitud de la diferencia observada.
+  \item[Efectos no activados.] MAXDOP, umbral de costo y \textit{tempdb} se interpretan solo si planes y esperas demuestran que el mecanismo participó.
+\end{description}
+
+\section{Resultados}
+
+\subsection{Control de calidad de las ejecuciones}
+
+El normalizador seleccionó 198 observaciones para el análisis: 98 definitivas más un smoke por plataforma. Las 98 combinaciones definitivas quedaron emparejadas uno a uno entre Windows y Linux. Los reintentos técnicos previos se conservan en \path{raw/} para auditoría, pero quedan fuera de los resúmenes definitivos. Las siete candidatas de paralelismo y las cuatro de \textit{tempdb} por SO fueron omitidas por sus compuertas, de modo que no se ejecutaron mecanismos que la caracterización no había activado.
+
+\begin{table}[H]
+\centering
+\caption{Completitud y calidad de datos.}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+SO & Definitivas analizadas & Smoke & Gates omitidos & Duración $<30$ s \\
+\midrule
+Windows & 98 & 1 & 11 & 97 de 98 \\
+Linux & 98 & 1 & 11 & 95 de 98 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+El mecanismo de reanudación permitió completar los escenarios sin sobrescribir la evidencia técnica anterior. Todas las observaciones seleccionadas registran 50.000 operaciones lógicas exitosas, cero fallos y \textit{throughput} positivo. Para interpretar los resultados debe recordarse que existe una ejecución por combinación, que la mayoría de las corridas energéticas fue breve y que las ramas condicionadas solo se ejecutan cuando su mecanismo aparece.
+
+\subsection{Rendimiento y latencia baseline}
+
+En la mediana de los 98 pares definitivos, Linux obtuvo 28,6\% menos \textit{throughput} y tardó 35,4\% más que Windows. Al mismo tiempo, su p95 de lectura fue 6,3\% menor, mientras que su p95 de actualización fue 57,9\% mayor. Esta combinación no es contradictoria: YCSB es un generador cerrado y el rendimiento total depende de toda la mezcla, incluidas actualizaciones, inserciones, scans y coordinación entre hilos.
+
+\begin{table}[H]
+\centering
+\caption{Resumen baseline por workload. Las diferencias son medianas pareadas Linux--Windows.}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Carga & Mediana W (ops/s) & Mediana L (ops/s) & Pico W & Pico L & $\Delta$ ops/s L--W & $\Delta$ p95 READ \\
+\midrule
+A & 10.815,5 & 5.393,7 & 11.123,5 @ 12 h & 7.499,6 @ 48 h & $-39,3\%$ & $-5,4\%$ \\
+B & 9.968,1 & 9.276,4 & 13.269,6 @ 24 h & 11.208,2 @ 24 h & $-7,4\%$ & $-3,1\%$ \\
+C & 12.400,8 & 10.412,3 & 13.698,6 @ 24 h & 12.738,9 @ 24 h & $-7,0\%$ & $-4,8\%$ \\
+F & 8.098,5 & 4.125,8 & 8.454,5 @ 48 h & 6.416,8 @ 48 h & $-36,7\%$ & $-7,6\%$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{baseline_throughput.pdf}
+\caption{Throughput baseline según concurrencia. Cada punto es una única ejecución válida de 50.000 operaciones.}
+\label{fig:baseline-throughput}
+\end{figure}
+
+\noindent\textbf{Cómo leer la Figura~\ref{fig:baseline-throughput}.} El eje horizontal indica clientes YCSB concurrentes y el vertical miles de operaciones por segundo; azul representa Windows y naranja Linux. Una pendiente positiva significa que agregar clientes aumenta capacidad. Una línea plana o descendente indica saturación, colas o competencia por CPU/I/O. La separación vertical entre las líneas mide la diferencia de throughput entre sistemas para el mismo workload y concurrencia. La figura muestra que B y C fueron relativamente cercanas, mientras A y F ampliaron la ventaja de Windows; los máximos en 24 o 48 hilos no implican menor latencia, sino únicamente mayor tasa total.
+
+Windows alcanzó su pico en 12 hilos para A y en 24 para B y C; F siguió creciendo ligeramente hasta 48. Linux alcanzó el pico en 24 hilos para B y C, y en 48 para A y F. La carga C fue la más cercana entre plataformas, mientras A y F mostraron las brechas de rendimiento más grandes. En la comparación por fase, la mediana pareada de throughput de Linux respecto de Windows fue $-10,8\%$ en caracterización, $-23,0\%$ en baseline, $-28,1\%$ en datasets, $-22,0\%$ en cribado, $-36,4\%$ en factorial y $-33,0\%$ en extendida.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.94\linewidth]{phase_effects.pdf}
+\caption{Diferencia porcentual mediana pareada de throughput por fase. Valores negativos favorecen a Windows.}
+\label{fig:phase-effects}
+\end{figure}
+
+\noindent\textbf{Cómo leer la Figura~\ref{fig:phase-effects}.} El eje horizontal expresa $100\times(\mathrm{Linux}/\mathrm{Windows}-1)$ para el throughput; la línea vertical en 0\% representa igualdad. Una barra a la izquierda significa que Linux procesó menos operaciones por segundo y una barra más larga significa una diferencia mayor. Todas las fases quedaron a la izquierda de cero: Windows lideró throughput en cada familia, con la menor diferencia en caracterización ($-10,8\%$) y la mayor en factorial ($-36,4\%$). Son medianas descriptivas de pares, no intervalos de confianza ni pruebas de significación.
+
+\subsection{Recursos y energía}
+
+La caracterización clasificó A--F como dominadas por I/O en ambos sistemas. Sobre las 98 corridas definitivas, Windows presentó medianas de 49,0\% de CPU total, 22,66~GiB de memoria usada y 16,22~GiB de RSS de SQL Server. Linux presentó 41,3\%, 18,50~GiB y 16,67~GiB, respectivamente. Las medianas de lectura por corrida fueron 0,105~GiB en ambos sistemas y las de escritura 0,060~GiB en Windows y 0,064~GiB en Linux. Estos valores describen muestras temporales y no deben interpretarse como utilización máxima.
+
+\begin{table}[H]
+\centering
+\caption{Comparación energética estimada de CPU+RAM.}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+SO & Mediana J/op CPU+RAM & Corridas $\geq30$ s & Backend declarado \\
+\midrule
+Windows & 0,000241 & 1 de 98 & \code{windows\_cpu\_load\_or\_vendor\_tool} \\
+Linux & 0,000991 & 3 de 98 & \code{linux\_cpu\_load\_fallback} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+La razón entre medianas fue 4,11 y la mediana de las diferencias pareadas de J/op fue $+230,4\%$ para Linux. Por fase, esa diferencia pareada fue $+180,2\%$ en caracterización, $+708,9\%$ en baseline, $+120,5\%$ en datasets, $+214,2\%$ en cribado, $+284,1\%$ en factorial y $+292,3\%$ en extendida. La dirección fue consistente: con el método empleado, Windows necesitó menos energía CPU+RAM estimada por operación. Al interpretar la magnitud debe tenerse en cuenta el modo declarado por CodeCarbon y que 192 de las 196 corridas definitivas duraron menos de 30 segundos.
+
+\subsection{Efectos de factores e interacciones}
+
+\begin{table}[H]
+\centering
+\caption{Efectos principales factoriales sobre throughput, en ops/s. El contraste es nivel alto menos nivel bajo.}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+Carga & Factor & Windows & Linux \\
+\midrule
+A & Memoria 24~GB vs 8~GB & $-121,8$ & $+234,8$ \\
+A & Fill factor 100 vs 80 & $-78,0$ & $-469,5$ \\
+A & Recuperación 10 vs 0 & $-159,9$ & $+183,2$ \\
+C & Memoria 24~GB vs 8~GB & $+206,1$ & $+177,5$ \\
+C & Fill factor 100 vs 80 & $-429,1$ & $-142,3$ \\
+C & Recuperación 10 vs 0 & $-491,1$ & $-1.174,3$ \\
+F & Memoria 24~GB vs 8~GB & $+259,9$ & $+807,8$ \\
+F & Fill factor 100 vs 80 & $+49,9$ & $-278,4$ \\
+F & Recuperación 10 vs 0 & $+335,3$ & $+104,8$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+El aumento de memoria favoreció C y F en ambos sistemas, pero no A en Windows. El nivel 100 de \textit{fill factor} redujo throughput en cinco de seis contrastes; la única excepción fue F en Windows y su magnitud fue pequeña. El intervalo de recuperación produjo efectos dependientes del workload: perjudicó C en ambos sistemas, mientras favoreció F. La dirección cambió entre sistemas para A. Dado que hay una sola observación por celda, estos efectos no tienen error residual, intervalos de confianza ni pruebas de significación. Las ramas MAXDOP/umbral y \textit{tempdb} quedaron fuera por compuerta y no permiten concluir ausencia universal de efecto.
+
+\section{Discusión}
+
+H1 recibe apoyo descriptivo: el sistema operativo coincide con diferencias sistemáticas de rendimiento y latencia en una matriz emparejada. Windows obtuvo mayor throughput en la mayoría de los escenarios, especialmente en A y F, cargas con actualización o \textit{read-modify-write}. Linux registró p95 de lectura ligeramente menor, pero mayor latencia de actualización; la diferencia sugiere que la ruta de escritura, el log, la coordinación o el binding pueden explicar parte de la brecha total. La clasificación de I/O en las doce caracterizaciones refuerza que el almacenamiento y las esperas asociadas deben formar parte de cualquier explicación causal.
+
+H2 se observa parcialmente: aumentar la memoria benefició C y F en ambos sistemas, pero el efecto de A cambió de signo. H3 también depende del workload: el \textit{fill factor} 100 fue generalmente desfavorable, coherente con mayor sensibilidad a divisiones de página, aunque F en Windows fue una excepción pequeña. H4 no tiene dirección única; el intervalo de recuperación 10 perjudicó C, favoreció F y fue discordante para A. H5 no pudo probarse porque las compuertas no detectaron activación suficiente de paralelismo ni contención de \textit{tempdb}. H6 queda sugerida por los cambios de dirección entre cargas y sistemas, pero no puede demostrarse inferencialmente con una sola ejecución por celda.
+
+La comparación energética muestra mayor J/op CPU+RAM estimado en Linux y, por tanto, favorece a Windows dentro del método utilizado. Casi todas las ejecuciones tuvieron ventanas cortas, por lo que esa condición debe acompañar la interpretación de la magnitud observada.
+
+\section{Proyección: algoritmo de optimización energética}
+
+La matriz no se limita a decidir qué sistema operativo fue mejor. Cada corrida define un vector de contexto $z=(\mathrm{SO},\mathrm{workload},\mathrm{dataset})$, una configuración $x=(\mathrm{hilos},\mathrm{memoria},\mathrm{fill},\mathrm{recovery},\mathrm{compresión})$ y respuestas $y=(\mathrm{J/op},\mathrm{ops/s},p95,\mathrm{I/O},\mathrm{CPU},\mathrm{RAM})$. Esta estructura permite plantear un recomendador condicionado al tipo de carga, en lugar de buscar una única configuración global.
+
+El objetivo propuesto es minimizar energía CPU+RAM por operación, sujeto a un throughput mínimo, una latencia p95 máxima y cero operaciones fallidas:
+\begin{equation}
+\min_x\ \widehat{\mathrm{J/op}}(x,z)
+\quad \text{sujeto a}\quad
+\widehat{X}(x,z)\geq X_{\min},\qquad
+\widehat{p95}(x,z)\leq L_{\max},\qquad N_{\rm fail}=0.
+\end{equation}
+Una formulación multiobjetivo alternativa devolverá la frontera de Pareto entre J/op, throughput y p95. Debido a que el espacio mezcla variables categóricas, ordinales y continuas, y cada evaluación requiere restaurar y ejecutar SQL Server, se propone optimización bayesiana multiobjetivo con restricciones. Un modelo de árboles potenciados o bosque aleatorio puede actuar como línea base interpretable; el optimizador bayesiano se usaría para seleccionar la siguiente configuración con mayor mejora esperada por unidad de tiempo experimental.
+
+Los 196 escenarios definitivos constituyen el diseño inicial, pero no son todavía un conjunto de entrenamiento suficiente para desplegar el recomendador. Antes se requieren réplicas de los escenarios de mayor sensibilidad, corridas energéticas más largas, una referencia de potencia equivalente entre sistemas y validación separada por workload. La evaluación futura debe dividir datos por bloques experimentales y no mezclar réplicas del mismo escenario entre entrenamiento y prueba. El resultado esperado no será ``Windows'' o ``Linux'' en abstracto, sino una recomendación del tipo: para un workload, tamaño y restricción de servicio determinados, elegir el SO y la combinación de parámetros que pertenezca a la frontera eficiente.
+
+\section{Conclusiones}
+
+En este Ryzen 5 5600X, con SQL Server 2025 CU7, YCSB 0.17.0, datasets canónicos y 50.000 operaciones por corrida, Windows presentó mayor throughput descriptivo que Linux: la mediana pareada global favoreció a Windows en 28,6\%. La ventaja fue reducida en B y C y mucho mayor en A y F. Linux obtuvo latencias p95 de lectura ligeramente menores, pero latencias p95 de actualización claramente superiores. Ambos sistemas fueron clasificados como dominados por I/O en las cargas A--F.
+
+La configuración no tuvo un efecto universal. Más memoria benefició sobre todo C y F; un \textit{fill factor} de 100 fue generalmente peor que 80; y el intervalo de recuperación dependió de la mezcla. Esto justifica parametrizar el motor por workload en lugar de aplicar una única configuración supuestamente óptima.
+
+En eficiencia energética estimada, Windows también fue superior en esta campaña. La mediana CPU+RAM fue 0,000241~J/op en Windows y 0,000991~J/op en Linux; la razón entre medianas fue 4,11 y la diferencia pareada mediana indicó que Linux requirió 230,4\% más J/op. Por tanto, bajo las mediciones registradas, Windows completó más operaciones por segundo y necesitó menos energía CPU+RAM estimada por operación. Esta conclusión es válida para el método utilizado y se mantiene como indicativa, porque los backends fueron diferentes y 192 corridas tuvieron ventanas menores a 30 segundos.
+
+Finalmente, el experimento entrega la base de un futuro algoritmo de optimización energética. La recomendación no deberá elegir solo entre Windows y Linux, sino combinar sistema operativo, memoria, \textit{fill factor}, recuperación, compresión y concurrencia para cada workload, minimizando J/op bajo límites de throughput, latencia y errores. La ausencia de repeticiones limita la generalización actual; las siguientes mediciones deberán concentrarse en réplicas más largas de los escenarios que forman o se aproximan a la frontera de Pareto.
+
+\section*{Disponibilidad de artefactos}
+
+El proyecto \code{SQLServer-YCSB-Lab} contiene configuración, esquema, scripts Windows/Linux, manifiestos, evidencia cruda y análisis. Para la versión final del paper se debe publicar, cuando sea posible y sin secretos: \code{software.lock.yaml}, \code{experiment.yaml}, lock de calibración, cronograma, hashes, CSV normalizado y scripts de análisis.
+
+\appendix
+\section{Diccionario mínimo para completar resultados}
+
+Cada fila del CSV normalizado debe incluir al menos: \code{run\_id}, SO, fase, workload, dataset, hilos, repetición, factores, estado, duración, operaciones intentadas/exitosas/fallidas, ops/s, latencias por tipo, energía total/CPU/RAM, backend, energía idle, energía incremental, J/op, ops/J, EDP, CPU, RAM, lecturas/escrituras, waits, temperatura y marcas de calidad.
+
+\section{Lista de comprobación previa a cerrar el paper}
+
+\begin{enumerate}
+  \item Confirmar 50.000 operaciones intentadas por corrida medida o documentar la diferencia.
+  \item Confirmar una ejecución válida por combinación o conservar el fallo con su motivo.
+  \item Verificar emparejamiento Windows/Linux y equivalencia de manifiestos.
+  \item Reportar duración y número de muestras energéticas por corrida.
+  \item Separar resultados cuando difiera el backend energético.
+  \item No presentar media entre repeticiones, DE, CV, IQR, IC bootstrap ni valores $p$ con $n=1$.
+  \item Mostrar efectos absolutos y relativos, no solo valores $p$.
+  \item Actualizar resumen, discusión y conclusiones sin eliminar limitaciones.
+\end{enumerate}
+
+\section{Lista de comprobación para transferir los datasets a Ubuntu}
+
+\begin{enumerate}
+  \item Esperar a que \code{calibrate} finalice y exista \path{config/calibration.lock.json}.
+  \item Confirmar los tres archivos: \path{ycsb_resident.bak}, \path{ycsb_frontier.bak} y \path{ycsb_over_ram.bak}.
+  \item Registrar el SHA-256 de cada backup antes de abandonar Windows.
+  \item Copiar los tres backups y el lock mediante un medio de transporte con espacio suficiente.
+  \item Iniciar Ubuntu nativo; no ejecutar comandos \code{sudo} desde PowerShell de Windows.
+  \item Copiar los backups a \path{/var/opt/mssql/backup/ycsb-lab} y conceder lectura al servicio \code{mssql}.
+  \item Recalcular SHA-256 en Ubuntu y exigir coincidencia exacta con el lock.
+  \item Restaurar un dataset de prueba, comprobar filas y tamaño, y ejecutar \code{smoke} antes de iniciar la matriz.
+  \item Conservar la copia de transporte hasta completar la verificación en ambos sistemas.
+\end{enumerate}
+
+\begin{thebibliography}{99}
+
+\bibitem{cooper2010}
+B. F. Cooper et al., ``Benchmarking Cloud Serving Systems with YCSB,'' in \textit{Proceedings of the 1st ACM Symposium on Cloud Computing}, 2010. \url{https://doi.org/10.1145/1807128.1807152}.
+
+\bibitem{ycsb017}
+B. F. Cooper et al., \textit{Yahoo! Cloud Serving Benchmark, release 0.17.0}. \url{https://github.com/brianfrankcooper/YCSB/releases/tag/0.17.0}.
+
+\bibitem{mssqllinux2025}
+Microsoft, ``Release notes for SQL Server 2025 on Linux,'' 2026. \url{https://learn.microsoft.com/en-us/sql/linux/sql-server-linux-release-notes-2025?view=sql-server-ver17}.
+
+\bibitem{mssqlQueryArchitecture}
+Microsoft, ``Query Processing Architecture Guide,'' SQL Server documentation. \url{https://learn.microsoft.com/en-us/sql/relational-databases/query-processing-architecture-guide?view=sql-server-ver17}.
+
+\bibitem{mssqlMemory}
+Microsoft, ``Monitor Memory Usage,'' SQL Server documentation. \url{https://learn.microsoft.com/en-us/sql/relational-databases/performance-monitor/monitor-memory-usage?view=sql-server-ver17}.
+
+\bibitem{mssqlblocking}
+Microsoft, ``Understand and resolve SQL Server blocking problems.'' \url{https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/understand-resolve-blocking}.
+
+\bibitem{codecarbonMethod}
+CodeCarbon, ``Methodology,'' documentation 3.x. \url{https://mlco2.github.io/codecarbon/methodology.html}.
+
+\bibitem{eurostatSize}
+Eurostat, ``Glossary: Enterprise size.'' \url{https://ec.europa.eu/eurostat/statistics-explained/SEPDF/cache/8845.pdf}.
+
+\bibitem{disenoInterno}
+\textit{Diseño experimental de SQL Server con workloads YCSB: selección de parámetros que afectan CPU, RAM, disco/I/O, concurrencia y red}, documento metodológico, julio de 2026.
+
+\bibitem{guiaInterna}
+\textit{Tesis --- SQL Server Windows vs Linux --- Guía reproducible de YCSB y CodeCarbon}, documento operativo, 2026.
+
+\end{thebibliography}
+
+\end{document}

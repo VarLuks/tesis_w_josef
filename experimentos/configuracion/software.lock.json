@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "python_version": "3.14.6",
+  "architecture": "windows-x64",
+  "artifacts": {
+    "java": {
+      "version": "jdk-21.0.13.1+2",
+      "name": "OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip",
+      "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip",
+      "sha256": "bbebea1469996b276683c9299c227b294f85c847039c82633218186a4ad4fbf2",
+      "publisher_digest": true
+    },
+    "jdbc": {
+      "version": "v13.6.2",
+      "name": "mssql-jdbc-13.6.2.jre11.jar",
+      "url": "https://github.com/microsoft/mssql-jdbc/releases/download/v13.6.2/mssql-jdbc-13.6.2.jre11.jar",
+      "sha256": "5fbc0a70fe4d1d563d431a41b23f493d68807571f0bb49db0bb1737e83e9161f",
+      "publisher_digest": true
+    },
+    "jdbc_auth": {
+      "version": "v13.6.2",
+      "name": "mssql-jdbc_auth.zip",
+      "url": "https://github.com/microsoft/mssql-jdbc/releases/download/v13.6.2/mssql-jdbc_auth.zip",
+      "sha256": "8b83f05d8f2a9f4db3a99855b62896755545e5626ae687f1c9e1cbf2b0e4c00c",
+      "publisher_digest": true
+    },
+    "ycsb": {
+      "version": "0.17.0",
+      "name": "ycsb-jdbc-binding-0.17.0.tar.gz",
+      "url": "https://github.com/brianfrankcooper/YCSB/releases/download/0.17.0/ycsb-jdbc-binding-0.17.0.tar.gz",
+      "sha256": "8e71fd407412de794b1f1bb7d219d454a49e96193a647f072020ec607d074995",
+      "publisher_digest": false
+    },
+    "python": {
+      "version": "3.14.6",
+      "name": "python-3.14.6-amd64.exe",
+      "url": "https://www.python.org/ftp/python/3.14.6/python-3.14.6-amd64.exe",
+      "sha256": "14b3e9a710a3fcf0bd9b55ab6b60412bd91227563f813fc49040cabc0209e0bd",
+      "publisher_digest": false
+    },
+    "jdbc_source": {
+      "version": "0.17.0",
+      "name": "JdbcDBClient.java",
+      "url": "https://raw.githubusercontent.com/brianfrankcooper/YCSB/0.17.0/jdbc/src/main/java/site/ycsb/db/JdbcDBClient.java",
+      "sha256": "7d4f86a1120d36d22aa7bdff7f3166e0b4e9166c0db6f059145dd2499f6b587b",
+      "publisher_digest": false
+    },
+    "odbc": {
+      "version": "18.7.1.1",
+      "name": "msodbcsql.msi",
+      "url": "https://download.microsoft.com/download/d624e1c6-293b-4d6f-91b8-6e515a5d6a77/amd64/1033/msodbcsql.msi",
+      "sha256": "21ef69e4b942f18aced55fa7c3a8d7263004e113a96690bac7509645e1b1a310",
+      "publisher_digest": false
+    }
+  }
+}

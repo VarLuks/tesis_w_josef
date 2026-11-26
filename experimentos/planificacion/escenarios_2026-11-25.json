@@ -1,0 +1,214 @@
+{
+  "fecha": "2026-11-25",
+  "tipo": "planificacion_sin_ejecucion",
+  "minutos_corrida_supuesto": 8,
+  "advertencia": "Estimaciones aritméticas; deben recalibrarse con el nuevo laboratorio.",
+  "actividades": {
+    "primer_piloto": {
+      "supuestos": {
+        "configuraciones": 3,
+        "workloads": 1,
+        "repeticiones": 3,
+        "metodos": 1,
+        "semillas": 1,
+        "minutos_corrida": 8.0,
+        "fraccion_controles": 0
+      },
+      "corridas_base": 9,
+      "corridas_control": 0,
+      "corridas_totales": 9,
+      "horas_maquina": 1.2,
+      "sesiones_3h_redondeadas": 1
+    },
+    "ofat_maximo": {
+      "supuestos": {
+        "configuraciones": 12,
+        "workloads": 6,
+        "repeticiones": 3,
+        "metodos": 1,
+        "semillas": 1,
+        "minutos_corrida": 8.0,
+        "fraccion_controles": 0.1
+      },
+      "corridas_base": 216,
+      "corridas_control": 22,
+      "corridas_totales": 238,
+      "horas_maquina": 31.7333,
+      "sesiones_3h_redondeadas": 11
+    },
+    "busqueda_30": {
+      "supuestos": {
+        "configuraciones": 30,
+        "workloads": 6,
+        "repeticiones": 1,
+        "metodos": 1,
+        "semillas": 1,
+        "minutos_corrida": 8.0,
+        "fraccion_controles": 0.1
+      },
+      "corridas_base": 180,
+      "corridas_control": 18,
+      "corridas_totales": 198,
+      "horas_maquina": 26.4,
+      "sesiones_3h_redondeadas": 9
+    },
+    "busqueda_60": {
+      "supuestos": {
+        "configuraciones": 60,
+        "workloads": 6,
+        "repeticiones": 1,
+        "metodos": 1,
+        "semillas": 1,
+        "minutos_corrida": 8.0,
+        "fraccion_controles": 0.1
+      },
+      "corridas_base": 360,
+      "corridas_control": 36,
+      "corridas_totales": 396,
+      "horas_maquina": 52.8,
+      "sesiones_3h_redondeadas": 18
+    },
+    "confirmacion_comun": {
+      "supuestos": {
+        "configuraciones": 4,
+        "workloads": 6,
+        "repeticiones": 5,
+        "metodos": 1,
+        "semillas": 1,
+        "minutos_corrida": 8.0,
+        "fraccion_controles": 0.1
+      },
+      "corridas_base": 120,
+      "corridas_control": 12,
+      "corridas_totales": 132,
+      "horas_maquina": 17.6,
+      "sesiones_3h_redondeadas": 6
+    }
+  },
+  "campanas": {
+    "demostracion": {
+      "busqueda": {
+        "supuestos": {
+          "configuraciones": 30,
+          "workloads": 6,
+          "repeticiones": 1,
+          "metodos": 2,
+          "semillas": 1,
+          "minutos_corrida": 8.0,
+          "fraccion_controles": 0.1
+        },
+        "corridas_base": 360,
+        "corridas_control": 36,
+        "corridas_totales": 396,
+        "horas_maquina": 52.8,
+        "sesiones_3h_redondeadas": 18
+      },
+      "confirmacion": {
+        "supuestos": {
+          "configuraciones": 4,
+          "workloads": 6,
+          "repeticiones": 5,
+          "metodos": 1,
+          "semillas": 1,
+          "minutos_corrida": 8.0,
+          "fraccion_controles": 0.1
+        },
+        "corridas_base": 120,
+        "corridas_control": 12,
+        "corridas_totales": 132,
+        "horas_maquina": 17.6,
+        "sesiones_3h_redondeadas": 6
+      },
+      "horas_maquina": 70.4,
+      "sesiones_3h_redondeadas": 24,
+      "contingencia_fraccion": 0.25,
+      "horas_con_contingencia": 88.0,
+      "semanas_a_15h": 5.8667
+    },
+    "intermedia": {
+      "busqueda": {
+        "supuestos": {
+          "configuraciones": 60,
+          "workloads": 6,
+          "repeticiones": 1,
+          "metodos": 3,
+          "semillas": 1,
+          "minutos_corrida": 8.0,
+          "fraccion_controles": 0.1
+        },
+        "corridas_base": 1080,
+        "corridas_control": 108,
+        "corridas_totales": 1188,
+        "horas_maquina": 158.4,
+        "sesiones_3h_redondeadas": 53
+      },
+      "confirmacion": {
+        "supuestos": {
+          "configuraciones": 4,
+          "workloads": 6,
+          "repeticiones": 5,
+          "metodos": 1,
+          "semillas": 1,
+          "minutos_corrida": 8.0,
+          "fraccion_controles": 0.1
+        },
+        "corridas_base": 120,
+        "corridas_control": 12,
+        "corridas_totales": 132,
+        "horas_maquina": 17.6,
+        "sesiones_3h_redondeadas": 6
+      },
+      "horas_maquina": 176.0,
+      "sesiones_3h_redondeadas": 59,
+      "contingencia_fraccion": 0.25,
+      "horas_con_contingencia": 220.0,
+      "semanas_a_15h": 14.6667
+    },
+    "tres_semillas": {
+      "busqueda": {
+        "supuestos": {
+          "configuraciones": 60,
+          "workloads": 6,
+          "repeticiones": 1,
+          "metodos": 3,
+          "semillas": 3,
+          "minutos_corrida": 8.0,
+          "fraccion_controles": 0.1
+        },
+        "corridas_base": 3240,
+        "corridas_control": 324,
+        "corridas_totales": 3564,
+        "horas_maquina": 475.2,
+        "sesiones_3h_redondeadas": 159
+      },
+      "confirmacion": {
+        "supuestos": {
+          "configuraciones": 4,
+          "workloads": 6,
+          "repeticiones": 5,
+          "metodos": 1,
+          "semillas": 1,
+          "minutos_corrida": 8.0,
+          "fraccion_controles": 0.1
+        },
+        "corridas_base": 120,
+        "corridas_control": 12,
+        "corridas_totales": 132,
+        "horas_maquina": 17.6,
+        "sesiones_3h_redondeadas": 6
+      },
+      "horas_maquina": 492.8,
+      "sesiones_3h_redondeadas": 165,
+      "contingencia_fraccion": 0.25,
+      "horas_con_contingencia": 616.0,
+      "semanas_a_15h": 41.0667
+    }
+  },
+  "exclusiones": [
+    "instalacion",
+    "calibracion",
+    "ofat",
+    "complementarias",
+    "fallos"
+  ]
+}

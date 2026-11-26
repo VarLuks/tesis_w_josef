@@ -1,0 +1,303 @@
+\documentclass[t,aspectratio=169,english,table]{_style/tudelft-beamer}
+
+\title[SQL Server Windows vs Linux]{SQL Server 2025 en Windows y Linux}
+\subtitle{Comparación y base para optimizar configuraciones energéticamente eficientes}
+\author[Lucas]{Lucas}
+\institute{Trabajo de tesis\\Laboratorio SQLServer--YCSB}
+\date[]{Resultados definitivos, agosto de 2026}
+\titlegraphic{\includegraphics[width=0.40\paperwidth]{../paper/figures/phase_effects.pdf}}
+
+\newcommand{\sourcefoot}[1]{\vfill{\scriptsize\color{gray}Fuente: #1}}
+\newcommand{\good}[1]{\textcolor{tud green}{\bfseries #1}}
+\newcommand{\warn}[1]{\textcolor{tud orange}{\bfseries #1}}
+\renewcommand{\leftfooter}{}
+
+\begin{document}
+
+\titleframe
+
+\begin{frame}{La comparación usa el mismo hardware y trabajo lógico}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Pregunta}
+        ¿Cómo cambian rendimiento, latencia, CPU, RAM, almacenamiento y energía CPU+RAM de SQL Server entre Windows 11 y Ubuntu 24.04?
+      \end{block}
+      \begin{itemize}
+        \item Ryzen 5 5600X, 6 núcleos/12 hilos, 31,93 GB RAM.
+        \item SQL Server 2025 Developer CU7.
+        \item YCSB 0.17.0 y JDBC 13.4.0.jre8.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Unidad experimental}
+        50.000 operaciones medidas después de 50.000 operaciones de calentamiento.
+      \end{block}
+      \begin{itemize}
+        \item Backups canónicos de 4, 16 y 32 GB.
+        \item Restauración antes de cada escenario.
+        \item Una ejecución por combinación: análisis descriptivo.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \sourcefoot{\texttt{config/experiment.yaml} y \texttt{config/calibration.lock.json}.}
+\end{frame}
+
+\begin{frame}{Qué significa cada workload YCSB}
+  \small
+  \renewcommand{\arraystretch}{1.22}
+  \rowcolors{2}{gray!12}{white}
+  \begin{tabular}{c p{0.29\linewidth} p{0.56\linewidth}}
+    \rowcolor{tud primary}
+    \color{white}\bfseries Carga & \color{white}\bfseries Mezcla & \color{white}\bfseries Qué representa\\
+    A & 50\% READ, 50\% UPDATE & Sistema transaccional mixto: consulta y modifica datos con frecuencia, como cuentas, pedidos o inventario.\\
+    B & 95\% READ, 5\% UPDATE & Aplicación principalmente de consulta, como catálogos o búsquedas, con pocas modificaciones.\\
+    C & 100\% READ & Lectura pura: mide la capacidad de consulta y caché sin costo de escrituras ni log transaccional.\\
+    D & 95\% READ de registros recientes, 5\% INSERT & Actividad con interés en datos nuevos, como eventos, historial reciente o una línea de actividad.\\
+    E & 95\% SCAN, 5\% INSERT & Consultas por rangos que recorren varios registros, semejantes a listados, reportes o procesos por lotes.\\
+    F & 50\% READ, 50\% READ--MODIFY--WRITE & Transacción que lee y luego actualiza el mismo registro, como ajustar saldo, stock o estado.
+  \end{tabular}
+  \sourcefoot{Definiciones canónicas de YCSB; cada workload activa mecanismos diferentes de CPU, caché, log, I/O y bloqueo.}
+\end{frame}
+
+\begin{frame}{La matriz cubre carga, concurrencia y configuración}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Workloads YCSB}
+        \begin{tabular}{cl}
+          A & lectura + actualización\\
+          B & lectura dominante\\
+          C & lectura pura\\
+          D & lectura reciente + inserción\\
+          E & scans + inserción\\
+          F & read--modify--write
+        \end{tabular}
+      \end{block}
+      \begin{block}{Concurrencia}
+        1, 6, 12, 24 y 48 hilos.
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Factores}
+        \begin{itemize}
+          \item Memoria SQL: 8, 16 y 24 GB.
+          \item Fill factor: 80, 90 y 100.
+          \item Recuperación: 0, 5 y 10 min.
+          \item Compresión: NONE, ROW y PAGE.
+        \end{itemize}
+      \end{block}
+      Las ramas MAXDOP/umbral y \textit{tempdb} no se activaron porque sus compuertas no detectaron el mecanismo.
+    \end{column}
+  \end{columns}
+  \sourcefoot{Diseño definitivo \texttt{definitive\_timeboxed}.}
+\end{frame}
+
+\begin{frame}{Qué recurso afecta cada parámetro modificado}
+  \scriptsize
+  \renewcommand{\arraystretch}{1.12}
+  \rowcolors{2}{gray!12}{white}
+  \begin{tabular}{p{0.17\linewidth}p{0.20\linewidth}p{0.54\linewidth}}
+    \rowcolor{tud primary}
+    \color{white}\bfseries Parámetro & \color{white}\bfseries Recurso & \color{white}\bfseries Qué cambia al aumentarlo\\
+    Hilos YCSB & CPU; disco/log & Sube la concurrencia y las colas; después de la saturación aumenta latencia sin aumentar throughput.\\
+    Dataset & RAM y disco & Al superar el buffer pool crecen lecturas físicas, p95 y energía por operación.\\
+    Memoria SQL & RAM vs disco & Más caché reduce I/O; demasiada memoria deja menos margen al SO y al cliente.\\
+    Fill factor & Disco, RAM y log & Hacia 100 mejora densidad, pero deja menos espacio y puede aumentar page splits en escrituras.\\
+    Recovery interval & Disco y log & Cambia frecuencia y concentración de checkpoints y ráfagas de escritura.\\
+    MAXDOP/umbral & CPU y memoria & Habilita más workers solo con planes paralelos; puede acelerar o sumar coordinación.\\
+    Archivos tempdb & Disco y esperas & Reparte asignaciones y reduce PAGELATCH únicamente si existe contención.\\
+    Compresión & CPU vs RAM/disco & ROW/PAGE usa más CPU, pero reduce páginas, lecturas y ocupación del buffer.
+  \end{tabular}
+  \sourcefoot{Relaciones de mecanismo; se validan con throughput, p95, CPU, RAM, I/O y waits.}
+\end{frame}
+
+\begin{frame}{Qué hay que tener en cuenta al interpretar los resultados}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.54\textwidth}
+      \renewcommand{\arraystretch}{1.35}
+      \rowcolors{2}{gray!12}{white}
+      \resizebox{\linewidth}{!}{\begin{tabular}{lrr}
+        \rowcolor{tud primary}\color{white}\bfseries Evidencia & \color{white}\bfseries Windows & \color{white}\bfseries Linux\\
+        Corridas definitivas analizadas & 98 & 98\\
+        Smoke técnico & 1 & 1\\
+        Operaciones por corrida & 50.000 & 50.000\\
+        Ramas condicionadas omitidas & 11 & 11
+      \end{tabular}}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \begin{block}{Consideraciones}
+        \begin{itemize}
+          \item 50.000 operaciones exitosas.
+          \item Una ejecución por combinación.
+          \item 98 escenarios emparejados por SO.
+          \item Energía estimada con los modos declarados por CodeCarbon.
+        \end{itemize}
+      \end{block}
+      Los reintentos técnicos previos quedaron fuera de los resúmenes definitivos.
+    \end{column}
+  \end{columns}
+  \sourcefoot{\texttt{results/normalized\_runs.csv}: 98 escenarios definitivos por sistema operativo.}
+\end{frame}
+
+\begin{frame}{Windows logró 28,6\% más throughput en la mediana pareada}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.42\textwidth}
+      \begin{block}{98 pares definitivos}
+        \Large
+        Linux vs Windows\\[1ex]
+        \warn{$-28,6\%$ throughput}\\[0.5ex]
+        \warn{$+35,4\%$ duración}\\[0.5ex]
+        \good{$-6,3\%$ p95 READ}\\[0.5ex]
+        \warn{$+57,9\%$ p95 UPDATE}
+      \end{block}
+    \end{column}
+    \begin{column}{0.54\textwidth}
+      \includegraphics[width=\linewidth]{../paper/figures/phase_effects.pdf}
+      \begin{block}{Cómo leerla}
+        \scriptsize Eje X: diferencia porcentual Linux--Windows; 0 significa igualdad. Barras a la izquierda indican menos throughput en Linux. La longitud muestra la magnitud: menor brecha en caracterización y mayor en factorial.
+      \end{block}
+    \end{column}
+  \end{columns}
+  \sourcefoot{Diferencias porcentuales por escenario en \texttt{results/os\_effects.csv}.}
+\end{frame}
+
+\begin{frame}{La carga determina el tamaño de la brecha}
+  \small
+  \renewcommand{\arraystretch}{1.35}
+  \rowcolors{2}{gray!12}{white}
+  \begin{tabular}{lrrrr}
+    \rowcolor{tud primary}
+    \color{white}\bfseries Carga & \color{white}\bfseries Mediana W & \color{white}\bfseries Mediana L & \color{white}\bfseries $\Delta$ ops/s & \color{white}\bfseries $\Delta$ p95 READ\\
+    A & 10.815,5 & 5.393,7 & $-39,3\%$ & $-5,4\%$\\
+    B & 9.968,1 & 9.276,4 & $-7,4\%$ & $-3,1\%$\\
+    C & 12.400,8 & 10.412,3 & $-7,0\%$ & $-4,8\%$\\
+    F & 8.098,5 & 4.125,8 & $-36,7\%$ & $-7,6\%$
+  \end{tabular}
+
+  \begin{block}{Lectura del resultado}
+    B y C fueron cercanas entre sistemas. A y F, que incluyen actualización o read--modify--write, mostraron las brechas mayores.
+  \end{block}
+  \sourcefoot{Baseline: cinco niveles de concurrencia por workload y sistema.}
+\end{frame}
+
+\begin{frame}{La concurrencia revela distintos puntos de saturación}
+  \centering
+  \includegraphics[width=0.78\linewidth]{../paper/figures/baseline_throughput.pdf}
+  \begin{block}{Cómo leerla}
+    \scriptsize Eje X: hilos concurrentes; eje Y: miles de operaciones por segundo. Azul es Windows y naranja Linux. Una curva que sube escala; si se aplana o baja, aparece saturación. La separación entre líneas cuantifica la brecha para el mismo workload.
+  \end{block}
+  \sourcefoot{Cada punto representa una ejecución válida de 50.000 operaciones.}
+\end{frame}
+
+\begin{frame}{Las doce caracterizaciones fueron dominadas por I/O}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Windows - medianas}
+        \begin{itemize}
+          \item CPU total: 49,0\%.
+          \item Memoria usada: 22,66 GiB.
+          \item RSS SQL Server: 16,22 GiB.
+          \item Lectura/escritura: 0,105/0,060 GiB.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Linux - medianas}
+        \begin{itemize}
+          \item CPU total: 41,3\%.
+          \item Memoria usada: 18,50 GiB.
+          \item RSS SQL Server: 16,67 GiB.
+          \item Lectura/escritura: 0,106/0,064 GiB.
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+  \begin{alertblock}{Interpretación}
+    CPU y RAM no explican por sí solas la diferencia: waits, log y ruta de almacenamiento requieren el análisis causal por workload.
+  \end{alertblock}
+  \sourcefoot{\texttt{results/characterization.csv} y corridas válidas normalizadas.}
+\end{frame}
+
+\begin{frame}{Windows fue más eficiente energéticamente en esta campaña}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{CPU+RAM: mediana J/op}
+        \Large
+        Windows: \good{0,000241}\\[1ex]
+        Linux: \warn{0,000991}\\[1ex]
+        Razón de medianas: \warn{4,11}
+      \end{block}
+      Mediana pareada Linux--Windows: \warn{$+230,4\%$ J/op}.
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Alcance de la conclusión}
+        \begin{itemize}
+          \item Estimación CPU+RAM con el modo disponible en cada SO.
+          \item Solo 4 de 196 corridas duraron al menos 30 s.
+          \item Comparación válida para el método utilizado; magnitud indicativa.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+  \sourcefoot{CodeCarbon offline; comparación CPU+RAM solicitada.}
+\end{frame}
+
+\begin{frame}{Los parámetros deben ajustarse al workload}
+  \scriptsize
+  \renewcommand{\arraystretch}{1.05}
+  \rowcolors{2}{gray!12}{white}
+  \begin{tabular}{llrr}
+    \rowcolor{tud primary}
+    \color{white}\bfseries Carga & \color{white}\bfseries Contraste alto--bajo & \color{white}\bfseries Windows & \color{white}\bfseries Linux\\
+    A & Memoria 24 vs 8 GB & $-122$ & $+235$\\
+    A & Fill factor 100 vs 80 & $-78$ & $-470$\\
+    A & Recuperación 10 vs 0 & $-160$ & $+183$\\
+    C & Memoria 24 vs 8 GB & $+206$ & $+177$\\
+    C & Fill factor 100 vs 80 & $-429$ & $-142$\\
+    C & Recuperación 10 vs 0 & $-491$ & $-1.174$\\
+    F & Memoria 24 vs 8 GB & $+260$ & $+808$\\
+    F & Fill factor 100 vs 80 & $+50$ & $-278$\\
+    F & Recuperación 10 vs 0 & $+335$ & $+105$
+  \end{tabular}
+  \small
+  \begin{block}{Lectura}
+    Más memoria favoreció C y F; fill factor 100 fue generalmente peor; recuperación dependió de la mezcla.
+  \end{block}
+  \sourcefoot{Efectos principales en ops/s; una observación por celda, sin inferencia.}
+\end{frame}
+
+\begin{frame}{Conclusión: Windows lideró rendimiento en esta campaña}
+  \begin{itemize}
+    \item \textbf{Rendimiento:} Windows superó a Linux en 28,6\% de throughput mediano pareado.
+    \item \textbf{Latencia:} Linux mejoró levemente READ p95, pero empeoró UPDATE p95.
+    \item \textbf{Mecanismo:} A--F resultaron dominadas por I/O en ambos sistemas.
+    \item \textbf{Configuración:} memoria, fill factor y recuperación no tienen un óptimo universal.
+    \item \textbf{Energía:} Windows necesitó menos J/op CPU+RAM estimado; Linux registró 230,4\% más en la mediana pareada.
+  \end{itemize}
+  \begin{alertblock}{Alcance}
+    Una ejecución por combinación: resultados descriptivos para este hardware, versiones, datasets y secuencia experimental.
+  \end{alertblock}
+  \sourcefoot{Paper completo y evidencia reproducible en \texttt{SQLServer-YCSB-Lab}.}
+\end{frame}
+
+\begin{frame}{La siguiente etapa es recomendar la mejor configuración}
+  \begin{block}{Problema multiobjetivo}
+    Minimizar J/op CPU+RAM eligiendo SO, memoria, fill factor, recuperación, compresión y concurrencia, sujeto a throughput mínimo, p95 máximo y cero errores.
+  \end{block}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Entrada del algoritmo}
+        Workload, dataset, nivel de servicio y 196 escenarios definitivos como diseño inicial.
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Salida esperada}
+        Frontera de Pareto y configuración recomendada para cada contexto, no un ganador universal.
+      \end{block}
+    \end{column}
+  \end{columns}
+  \begin{alertblock}{Antes de entrenar}
+    Agregar réplicas, corridas energéticas más largas y medición de potencia equivalente. Luego aplicar optimización bayesiana multiobjetivo con restricciones.
+  \end{alertblock}
+\end{frame}
+
+\end{document}

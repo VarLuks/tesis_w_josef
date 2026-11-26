@@ -1,0 +1,23 @@
+%% The native font is Utopia or Erewhon with Fourier math. We use Latin Modern
+%% as a fallback, since Utopia lacks support for sans-serif and monospace.
+\RequirePackage{lmodern}
+\ifluatex
+  \PassOptionsToPackage{warnings-off={mathtools-colon,mathtools-overbracket}}{unicode-math}
+  % use Erewhon (https://tug.org/FontCatalogue/erewhon/)
+  \RequirePackage{fourier-otf}
+\else
+  % use Utopia (https://tug.org/FontCatalogue/utopia-fouriermath/)
+  \RequirePackage{fourier}
+  % upright partial derivative, because it is an operator, not a variable
+  \DeclareMathSymbol{\uppartial}{\mathord}{otherletters}{130}
+  \let\partial\uppartial
+  \RequirePackage[Symbolsmallscale]{upgreek}
+  \DeclareSIPrefix{\micro}{\ensuremath{\upmu}}{-6}
+\fi
+% sans-serif font:
+\RequirePackage{biolinum}
+
+% add a font for bold sans-serif italics in math
+\ifx\mathbfsf\undefined
+    \DeclareMathAlphabet{\mathbfsf}{\encodingdefault}{\sfdefault}{bx}{sl}
+\fi

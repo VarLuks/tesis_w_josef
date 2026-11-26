@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "profile": "desarrollo",
+  "root": "REEMPLAZADO_POR_PREPARAR",
+  "sql": {"host": "127.0.0.1", "port": 14339, "instance": "TESIS_ENERGIA", "database": "tesis_ycsb_v1", "odbc_driver": "ODBC Driver 18 for SQL Server"},
+  "workload": {"records": 100000, "operations": 20000, "warmup_operations": 2000, "threads": 2, "timeout_seconds": 900, "java_heap_mb": 1024, "field_count": 10, "field_length": 100},
+  "energy": {"country_iso_code": "PRY", "sample_seconds": 1, "require_hardware": true, "probe_seconds": 15},
+  "limits": {"throughput_ratio_min": 0.95, "p95_ratio_max": 1.1, "memory_fraction_max": 0.5, "stabilize_seconds_max": 90},
+  "protocol": {"stage": "calibracion", "version": "1.0", "qualification_file": "calificacion.json"},
+  "search": {
+    "active_genes": ["max_server_memory_mb"],
+    "levels": {"max_degree_of_parallelism": [1, 2, 4], "cost_threshold_for_parallelism": [5, 25, 50], "max_server_memory_mb": [1024, 2048, 4096], "optimize_for_ad_hoc_workloads": [0, 1], "cursor_threshold": [-1, 0, 500], "affinity": ["AUTO"]},
+    "affinity_classes": {"AUTO": []},
+    "population": 8, "offspring": 4, "generations": 4, "seed": 20261125,
+    "repetitions": 1, "confirmation_repetitions": 5, "control_every": 10
+  },
+  "notes": "Perfil inicial de calibración, no campaña definitiva. Revisar recursos, país y mecanismos en el servidor."
+}
