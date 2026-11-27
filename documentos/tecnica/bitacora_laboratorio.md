@@ -12,8 +12,8 @@ Actualizada el 27 de noviembre de 2026. Esta bitácora registra hechos observado
 | Pruebas del software y simulación en desarrollo | Antecedente de validación del software | Se verificaron 42 pruebas y una simulación A–F. No son mediciones de SQL ni de energía. Las carpetas históricas de simulación no estaban presentes en `Desktop\Resultados` en la revisión actual; no se regeneraron ni se utilizan como evidencia experimental. |
 | Inventario del servidor físico SRV01 | Reportado y revisado | E001. JSON generado en el servidor y contenido pegado por el usuario. El archivo original permanece en ese equipo. |
 | Preparación de dependencias en SRV01 | Completada según salida reportada | E002, intento 02. Se recibieron los mensajes de instalación, consistencia y finalización. Los archivos originales del perfil y manifiesto siguen pendientes de inspección. |
-| Identificación del mecanismo energético de SRV01 | E003 rechazado por criterio de medición | La salida reporta CPU `cpu_load`, referencia genérica de 8 W, RAM estimada y ninguna GPU detectada para el tracker. Se detuvo antes de iniciar una medición válida. |
-| Instrumento externo | No disponible según el usuario | El usuario respondió que no tiene medidor enchufable. |
+| Identificación del mecanismo energético de SRV01 | E003 rechazado; consulta EMI directa negativa | La salida reporta CPU `cpu_load` y referencia genérica de 8 W. La consulta posterior devolvió `[]` y `False`; no se encontró una vía EMI utilizable en esa configuración. |
+| Instrumento externo | No disponible; compra en evaluación | El usuario respondió que no tiene medidor y después consultó por comprar uno de pared. No se eligió modelo. |
 | Alternativa DEV01 | Detección preliminar local favorable | En la PC de desarrollo, la consulta directa de CodeCarbon detectó seis interfaces EMI y lecturas CPU accesibles. Falta comprobar avance, alcance y exactitud; no se cambió el equipo del experimento. |
 | Instalación de SQL Server | Pendiente | En E001 no hay instancias ni servicios SQL. |
 | Dataset, calibración y mediciones reales | Pendiente | No existen resultados reales recibidos del nuevo servidor. |
@@ -119,7 +119,7 @@ Una lectura positiva y un backend reconocido no certifican exactitud ni consumo 
 
 ### Resultado reportado del primer sondeo de SRV01
 
-El usuario compartió una ejecución que terminó con código 2 y `LabError: Backend cpu_load`. La carpeta reportada es `C:\TesisEnergia\sensores\20261128_001042`; la consola muestra inicialización entre 00:10:43 y 00:10:56, sin zona horaria. La fecha de recepción del contexto del cliente es 27 de noviembre de 2026, mientras la carpeta indica día 28. Falta obtener hora con offset y zona del servidor para conciliar estos registros; no se atribuye todavía a un reloj incorrecto.
+El usuario compartió una ejecución que terminó con código 2 y `LabError: Backend cpu_load`. La carpeta reportada es `C:\TesisEnergia\sensores\20261128_001042`; la consola muestra inicialización entre 00:10:43 y 00:10:56, sin zona horaria. La fecha del cliente es 27 de noviembre de 2026 y la carpeta indica día 28; la consulta posterior de zona horaria se registra más abajo.
 
 | Observación de la salida | Interpretación |
 | --- | --- |
@@ -154,7 +154,34 @@ powershell.exe -NoLogo -NoProfile -NonInteractive -Command "Get-Date -Format o; 
 
 Una lista vacía junto con `False` indica que esta consulta tampoco consigue interfaces/lecturas utilizables en la configuración actual. Una lista con `False` exige examinar canales y acceso; `True` requiere un sondeo con avance de contador antes de darlo por validado.
 
+### Resultado de la consulta directa y zona horaria
+
+El usuario compartió `Dispositivos EMI: []` y `Lectura CPU disponible: False`. Se confirma la ausencia de interfaces/lecturas EMI utilizables para esa consulta en la configuración actual de SRV01. No se interpreta como imposibilidad universal del procesador bajo cualquier sistema ni como una medición de energía.
+
+La consulta de fecha devolvió `2026-11-28T00:20:45.2709602+01:00` y `Romance Standard Time`. Ese instante corresponde al 27 de noviembre a las 23:20:45 UTC y a las 20:20:45 en Asunción. La diferencia de fecha se explica por la zona configurada, sin demostrar un desajuste del reloj. La sincronización efectiva del reloj sigue sin verificarse; no se cambió la zona del servidor.
+
+Se conservan los valores originales y su conversión bajo `experimentos/local/evidencias/SRV01/E003_consulta_emi_y_zona_reportada.json`, excluido de Git. El estado energético permanece sin calificar y `require_hardware` no se desactivó.
+
 El usuario informó que **no tiene medidor externo**. Quedan como alternativas instrumentar el equipo con una referencia externa adecuada si se consigue, utilizar otro equipo que exponga contadores comprobables, o limitar una fase a estimaciones claramente etiquetadas. La última opción no acredita ahorro eléctrico real y no se activó automáticamente. Un medidor externo requeriría definir su resolución, registro temporal y frontera, y adaptar el ejecutor: su integración todavía no está implementada.
+
+### Evaluación de un medidor enchufable
+
+El usuario consultó por comprar un medidor de pared. Es una vía para conservar SRV01 y medir energía en la entrada del equipo, con una frontera distinta de los componentes de CodeCarbon. El instrumento concreto todavía debe evaluarse; no se acredita exactitud por ser externo ni por mostrar muchos decimales.
+
+| Criterio a revisar en el modelo y variante | Motivo |
+| --- | --- |
+| Potencia activa en W y energía acumulada en Wh/kWh | Permitir integrar energía de cada evaluación y evitar confundirla con potencia aparente o costo monetario. |
+| Exactitud declarada, rango y resolución en la carga de interés | Determinar qué diferencias pueden distinguirse y qué incertidumbre reportar. |
+| Cadencia efectiva y datos con marcas de tiempo | Alinear el inicio y fin de YCSB y detectar huecos o lecturas atrasadas. |
+| Lectura programática por API local/USB o exportación suficientemente detallada | Automatizar muchas evaluaciones; una gráfica diaria u horaria no prueba que haya datos por corrida. |
+| Energía acumulada con resolución suficiente o serie de potencia adecuada | Una lectura cada varios segundos y un total redondeado son capacidades distintas; consultar más rápido no garantiza mediciones nuevas. |
+| Compatibilidad eléctrica y de conexión con el equipo | Elegir la variante apropiada para su alimentación y enchufe. |
+
+Ejemplo aritmético ilustrativo: 50 W constantes durante cinco minutos equivalen a 4,17 Wh. Un contador con pasos de 0,01 kWh (10 Wh) no permite resolver bien esa evaluación. El ejemplo no representa el consumo observado del servidor. Se podrá ajustar duración o método de registro después de conocer resolución y exactitud del instrumento.
+
+Como referencia de conectividad, Shelly documenta medición de potencia en el [Plug S Gen3](https://shelly-api-docs.shelly.cloud/gen2/Devices/Gen3/ShellyPlugSG3/) y campos de potencia/energía en el componente [Switch](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Switch/). Esto no valida su exactitud en SRV01, frecuencia efectiva ni variante eléctrica, ni constituye una selección de compra. La [guía de Yokogawa](https://tmi.yokogawa.com/library/resources/application-notes/choosing-the-right-instrument-for-power-quality-and-energy-efficiency/) distingue potencia activa y energía integrada; no se propone comprar un analizador industrial.
+
+Si se elige un medidor, la frontera será solamente el servidor y los periféricos explícitamente incluidos. En caso de notebook, registrar y controlar la carga de batería, porque modifica la energía tomada de la red. Se conservarán modelo, firmware, especificaciones, montaje, lecturas originales, tiempos y verificaciones previas. Hará falta incorporar la lectura al ejecutor y definir `J/op` en el enchufe; CodeCarbon puede conservarse como estimación complementaria, con su alcance identificado. Esa integración no se ha realizado.
 
 ### Detección preliminar en la PC de desarrollo DEV01
 
