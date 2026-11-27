@@ -34,7 +34,9 @@ El proyecto reúne documentación, bibliografía, entregables y scripts de la te
 
 Está disponible el [protocolo técnico de experimentación y optimización](documentos/tecnica/protocolo_experimental_ycsb_codecarbon_evolutivo.md), con su [PDF](entregables/documentos/protocolo_experimental_ycsb_codecarbon_evolutivo.pdf), y la [planificación con calculadora de tiempos](experimentos/planificacion/README.md).
 
-La PC actual se usará para desarrollar. La ejecución se hará en otra PC física dedicada con Windows Server y Desktop Experience, mediante el repositorio y preparación local. El servidor todavía requiere inventario y verificación energética; sus recursos no se suponen iguales a los de desarrollo.
+El seguimiento del servidor se mantiene en la [bitácora del laboratorio](documentos/tecnica/bitacora_laboratorio.md). La [guía de recopilación de evidencias](documentos/tecnica/guia_recopilacion_evidencias.md) define datos, archivos y observaciones que se necesitan para el documento oficial. El inventario inicial del servidor ya fue reportado; preparación, sensor y SQL siguen pendientes de confirmación.
+
+La PC actual se usará para desarrollar. La ejecución se hará en otra PC física dedicada con Windows Server y Desktop Experience, mediante el repositorio y preparación local. El inventario reporta Windows Server 2025, AMD A9-9425 con dos CPU lógicas, 7,468 GiB de RAM y HDD. La verificación energética sigue pendiente; sus recursos no se suponen iguales a los de desarrollo.
 
 Las seis variables candidatas son `max degree of parallelism`, `cost threshold for parallelism`, `max server memory (MB)`, `optimize for ad hoc workloads`, `cursor threshold` y `affinity mask`. Su selección es provisional: las pruebas futuras deberán comprobar que la carga active sus mecanismos y determinar sus efectos energéticos.
 
