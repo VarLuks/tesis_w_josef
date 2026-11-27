@@ -39,10 +39,15 @@ function Get-TaskAsset($asset){
  if((Get-FileHash -LiteralPath $taskFile -Algorithm SHA256).Hash.ToLowerInvariant() -ne $asset.sha256){throw 'Hash incorrecto en descarga.'}
  return $taskFile
 }
+$taskManagedPython=Join-Path $taskRoot 'python/python.exe'
+if([string]::IsNullOrWhiteSpace($PythonExe) -and (Test-Path -LiteralPath $taskManagedPython -PathType Leaf)){
+ $PythonExe=$taskManagedPython
+ Write-Output 'Reutilizando el Python instalado en la raiz del laboratorio.'
+}
 if([string]::IsNullOrWhiteSpace($PythonExe)){
  $taskCommand=Get-Command python -ErrorAction SilentlyContinue | Select-Object -First 1
  if($taskCommand -and $taskCommand.Source -notmatch 'WindowsApps'){
-  $taskVersion=& $taskCommand.Source -c 'import platform; print(platform.python_version())'
+  $taskVersion='import platform; print(platform.python_version())' | & $taskCommand.Source -
   if($LASTEXITCODE -eq 0 -and $taskVersion -eq $taskLock.python_version){$PythonExe=$taskCommand.Source}
  }
 }
@@ -55,8 +60,12 @@ if([string]::IsNullOrWhiteSpace($PythonExe)){
  if($taskInstall.ExitCode -notin @(0,3010)){throw "Python Setup termino con $($taskInstall.ExitCode)."}
  $PythonExe=Join-Path $taskPythonRoot 'python.exe'
 }
-$taskVersion=& $PythonExe -c 'import platform,struct; print(platform.python_version()+"|"+str(struct.calcsize("P")*8))'
-if($LASTEXITCODE -ne 0 -or $taskVersion -ne ($taskLock.python_version+'|64')){throw 'Se requiere exactamente el Python x64 del manifiesto.'}
+Write-Output 'Comprobando version y arquitectura de Python...'
+# Passing source on stdin preserves quotes in Windows PowerShell 5.1.
+$taskVersion='import platform,struct; print(platform.python_version()+"|"+str(struct.calcsize("P")*8))' | & $PythonExe -
+if($LASTEXITCODE -ne 0){throw 'Fallo la consulta de version de Python; revisar el error anterior.'}
+if($taskVersion -ne ($taskLock.python_version+'|64')){throw ('Se requiere Python '+$taskLock.python_version+' x64. Detectado: '+$taskVersion)}
+Write-Output ('Python confirmado: '+$taskVersion)
 $taskVenv=Join-Path $taskRoot '.venv'
 $taskPython=Join-Path $taskVenv 'Scripts/python.exe'
 if(-not(Test-Path -LiteralPath $taskPython)){

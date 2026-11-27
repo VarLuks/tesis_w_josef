@@ -82,6 +82,8 @@ Primero inventariar y preparar las herramientas:
 
 La raíz de ejecución predeterminada es `C:\TesisEnergia`, con marcador de propiedad. La preparación propone niveles de memoria del 10, 20 y 40 % de la RAM, redondeados, con mínimo de 1 GB y tope de 16 GB; son puntos de partida para calibración. El límite configurable inicial es 50 % de RAM para dejar espacio al sistema, Java y el medidor. El servidor necesita al menos 4 GB para este perfil inicial; ese mínimo no demuestra que sea suficiente para la campaña definitiva.
 
+Si una versión inicial del preparador mostró `SyntaxError` al consultar Python desde PowerShell 5.1, actualizar con `git pull --ff-only` y repetir la preparación. La consulta corregida usa entrada estándar y reutiliza el Python instalado en la raíz propia. Un fallo de esa consulta no debe interpretarse como una versión de Python incorrecta. El inventario y las descargas se conservan.
+
 Descargar desde Microsoft el **medio completo** de SQL Server 2025 Developer y montarlo o extraerlo. El descargador pequeño no sirve como `-MedioSQL`. En PowerShell **como administrador**, con la misma cuenta Windows que ejecutará las pruebas, sustituir `D:\setup.exe` por la ruta real:
 
 ```powershell

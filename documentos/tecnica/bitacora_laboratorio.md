@@ -11,7 +11,7 @@ Actualizada el 27 de noviembre de 2026. Esta bitácora registra hechos observado
 | Código y documentación iniciales en GitHub | Confirmado | Rama `main`, commit inicial `115cd5dd5342fd1c99e0bc91a96ecd4594237925`. |
 | Pruebas del software y simulación en desarrollo | Antecedente de validación del software | Se verificaron 42 pruebas y una simulación A–F. No son mediciones de SQL ni de energía. Las carpetas históricas de simulación no estaban presentes en `Desktop\Resultados` en la revisión actual; no se regeneraron ni se utilizan como evidencia experimental. |
 | Inventario del servidor físico SRV01 | Reportado y revisado | E001. JSON generado en el servidor y contenido pegado por el usuario. El archivo original permanece en ese equipo. |
-| Preparación de dependencias en SRV01 | Pendiente de confirmar | El comando se indicó, pero todavía no se recibió su salida final ni un registro de ejecución. |
+| Preparación de dependencias en SRV01 | Primer intento fallido; reintento pendiente | E002. El usuario reportó un `SyntaxError` al comprobar Python. Se reprodujo y corrigió localmente en PowerShell 5.1; todavía no se confirmó la preparación completa en SRV01. |
 | Identificación del mecanismo energético | Pendiente | No se ha recibido un sondeo de CodeCarbon del servidor. |
 | Instalación de SQL Server | Pendiente | En E001 no hay instancias ni servicios SQL. |
 | Dataset, calibración y mediciones reales | Pendiente | No existen resultados reales recibidos del nuevo servidor. |
@@ -54,7 +54,7 @@ Se conserva una **transcripción estructurada** bajo `experimentos/local/evidenc
 
 Ninguna de estas propuestas prueba un ahorro ni fija todavía el diseño definitivo. El HDD es parte del sistema estudiado: se registrarán sus efectos sobre tiempos y E/S, y se delimitará qué energía puede observarse.
 
-## Próximo hito E002 Preparación del entorno
+## E002 Preparación del entorno
 
 **Objetivo:** instalar las dependencias fijadas y generar el perfil local del servidor. Este paso no instala SQL Server ni ejecuta benchmarks.
 
@@ -72,6 +72,16 @@ Recopilar la salida final completa, cualquier error y, si es posible, hora de in
 - El commit del proyecto realmente utilizado en ese momento.
 
 El mensaje esperado es `Perfil preparado. Configuracion local: ...\servidor.json`. Ese mensaje se contrastará con los archivos; no constituye una validación de energía ni de SQL. Si el proceso ya está ejecutándose, se conserva esa ejecución y su salida; no se lanza una segunda preparación en paralelo.
+
+### Primer intento y corrección de compatibilidad
+
+El 27 de noviembre de 2026 el usuario reportó que la comprobación de versión falló en la línea 59 del preparador con `SyntaxError`. El código recibido por Python había perdido las comillas de `"|"` y `"P"`; por eso el mensaje posterior sobre la versión requerida no demostraba una versión incorrecta. La hora exacta y el commit ejecutado de ese intento no se recibieron.
+
+Se reprodujo el error ejecutando el preparador real, perfil Desarrollo, con Windows PowerShell 5.1 en la PC de desarrollo: salida 1 y el mismo código sin comillas. La corrección envía las consultas Python por entrada estándar en lugar de argumentos `-c`, conserva el chequeo exacto de versión/x64 y distingue un fallo de consulta de una versión no admitida. Además reutiliza el Python ubicado en la raíz administrada si ya existe.
+
+La misma preparación de desarrollo, con las dependencias ya instaladas, terminó después con salida 0, `Python confirmado: 3.14.6|64`, `No broken requirements found` y `Perfil preparado`. No se instaló SQL ni se midió energía. Esta validación confirma la corrección del intercambio PowerShell/Python en desarrollo; la rama de preparación del servidor queda pendiente del reintento del usuario.
+
+Antes de reintentar en SRV01, obtener el cambio con `git pull --ff-only` desde `C:\Proyectos\Tesis` y repetir el comando anterior. No se borra la raíz ni se modifican a mano versiones o hashes. Conservar el fallo del primer intento y la salida del siguiente por separado. La transcripción local del fallo está bajo `experimentos/local/evidencias/SRV01/E002_error_python_ps51_2026-11-27.json`.
 
 ## Forma de actualizar cada hito
 
