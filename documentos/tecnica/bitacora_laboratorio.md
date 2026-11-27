@@ -162,7 +162,17 @@ La consulta de fecha devolvió `2026-11-28T00:20:45.2709602+01:00` y `Romance St
 
 Se conservan los valores originales y su conversión bajo `experimentos/local/evidencias/SRV01/E003_consulta_emi_y_zona_reportada.json`, excluido de Git. El estado energético permanece sin calificar y `require_hardware` no se desactivó.
 
-El usuario informó que **no tiene medidor externo**. Quedan como alternativas instrumentar el equipo con una referencia externa adecuada si se consigue, utilizar otro equipo que exponga contadores comprobables, o limitar una fase a estimaciones claramente etiquetadas. La última opción no acredita ahorro eléctrico real y no se activó automáticamente. Un medidor externo requeriría definir su resolución, registro temporal y frontera, y adaptar el ejecutor: su integración todavía no está implementada.
+El usuario informó que **no tiene medidor externo**. Quedan como alternativas instrumentar el equipo con una referencia externa adecuada si se consigue, utilizar otro equipo que exponga contadores comprobables, o trabajar con estimaciones claramente etiquetadas. Sin validación independiente, la última opción no acredita por sí sola ahorro eléctrico real y no se activó automáticamente. Un medidor externo requeriría definir su resolución, registro temporal y frontera, y adaptar el ejecutor: su integración todavía no está implementada.
+
+### Alcance de las estimaciones y distinción entre fases
+
+Ante la consulta del usuario sobre si la estimación puede servir, se precisa que el rechazo corresponde al criterio hardware de este perfil, no a inutilidad general de CodeCarbon. Una fase con SQL/YCSB reales y energía modelada puede servir para integración, caracterización preliminar y optimización del indicador estimado. Se diferencia de la simulación inicial, que produjo resultados ficticios sin ejecutar SQL.
+
+En SRV01 el modelo usa actividad CPU, tiempo y una referencia genérica de 8 W; la RAM también está modelada y el HDD no se mide por separado. El error no tiene por qué ser constante entre configuraciones: una opción puede cambiar actividad CPU, duración y E/S. Comparar en el mismo equipo ayuda a controlar condiciones, pero no demuestra que el ranking estimado coincida con el eléctrico. [Modelo de CodeCarbon 3.3](https://docs.codecarbon.io/3.3/explanation/methodology/) y [evaluación de exactitud](https://docs.codecarbon.io/latest/explanation/accuracy/).
+
+Se propone distinguir dos alcances: (1) piloto y búsqueda con resultados explícitos de energía estimada, manteniendo modelo, versiones y condiciones, y analizando sensibilidad a sus supuestos; (2) validación energética con un instrumento o contador de alcance definido, contrastando los candidatos frente a la base. Un estudio centrado en un modelo debe formular sus conclusiones en términos de ese modelo. No se reportará una reducción del indicador como igual reducción comprobada de electricidad del servidor.
+
+La estimación puede documentarse en el informe oficial junto con supuestos y limitaciones. La compra de un medidor no es requisito para continuar una fase exploratoria. No se cambió el perfil remoto ni se iniciaron corridas estimadas mediante esta aclaración; la elección de fase y cualquier cambio se registrarán explícitamente.
 
 ### Evaluación de un medidor enchufable
 
