@@ -12,7 +12,9 @@ Actualizada el 27 de noviembre de 2026. Esta bitácora registra hechos observado
 | Pruebas del software y simulación en desarrollo | Antecedente de validación del software | Se verificaron 42 pruebas y una simulación A–F. No son mediciones de SQL ni de energía. Las carpetas históricas de simulación no estaban presentes en `Desktop\Resultados` en la revisión actual; no se regeneraron ni se utilizan como evidencia experimental. |
 | Inventario del servidor físico SRV01 | Reportado y revisado | E001. JSON generado en el servidor y contenido pegado por el usuario. El archivo original permanece en ese equipo. |
 | Preparación de dependencias en SRV01 | Completada según salida reportada | E002, intento 02. Se recibieron los mensajes de instalación, consistencia y finalización. Los archivos originales del perfil y manifiesto siguen pendientes de inspección. |
-| Identificación del mecanismo energético | Próximo paso E003 | No se ha recibido un sondeo de CodeCarbon del servidor. La preparación completa no demuestra disponibilidad de contadores. |
+| Identificación del mecanismo energético de SRV01 | E003 rechazado por criterio de medición | La salida reporta CPU `cpu_load`, referencia genérica de 8 W, RAM estimada y ninguna GPU detectada para el tracker. Se detuvo antes de iniciar una medición válida. |
+| Instrumento externo | No disponible según el usuario | El usuario respondió que no tiene medidor enchufable. |
+| Alternativa DEV01 | Detección preliminar local favorable | En la PC de desarrollo, la consulta directa de CodeCarbon detectó seis interfaces EMI y lecturas CPU accesibles. Falta comprobar avance, alcance y exactitud; no se cambió el equipo del experimento. |
 | Instalación de SQL Server | Pendiente | En E001 no hay instancias ni servicios SQL. |
 | Dataset, calibración y mediciones reales | Pendiente | No existen resultados reales recibidos del nuevo servidor. |
 
@@ -99,7 +101,7 @@ La salida también reporta los cinco artefactos verificados: Temurin 21.0.13.1+2
 
 Se conservan por separado `E002_intento_02_salida_reportada_2026-11-27.txt` y `E002_intento_02_preparado_2026-11-27.json` bajo la carpeta local de evidencias de SRV01, excluida de Git. Son registros del mensaje, no copias verificadas de los archivos originales del servidor.
 
-## Próximo hito E003 Identificación del mecanismo energético
+## E003 Identificación del mecanismo energético
 
 **Objetivo:** identificar el backend de CPU que CodeCarbon logra utilizar en SRV01 y comprobar una lectura preliminar. Este paso es independiente de la instalación SQL, por lo que se hace antes de descargar e instalar el motor.
 
@@ -114,6 +116,53 @@ El sondeo espera como mínimo 15 segundos una vez iniciado el tracker; la inicia
 Si termina bien, conservar `C:\TesisEnergia\sensor.json` y la carpeta recién creada bajo `C:\TesisEnergia\sensores`, con `codecarbon.log` y `emissions.csv`. Revisar backend, `hardware_cpu`, duración, energía CPU/RAM/GPU, energía total, intervalo y coincidencia de equipo/código. Si falla, conservar el log de la carpeta del sondeo y el error final aunque no exista `sensor.json`.
 
 Una lectura positiva y un backend reconocido no certifican exactitud ni consumo en el enchufe. Después se revisarán comportamiento bajo carga, repetibilidad, alcance y referencia externa si se dispone.
+
+### Resultado reportado del primer sondeo de SRV01
+
+El usuario compartió una ejecución que terminó con código 2 y `LabError: Backend cpu_load`. La carpeta reportada es `C:\TesisEnergia\sensores\20261128_001042`; la consola muestra inicialización entre 00:10:43 y 00:10:56, sin zona horaria. La fecha de recepción del contexto del cliente es 27 de noviembre de 2026, mientras la carpeta indica día 28. Falta obtener hora con offset y zona del servidor para conciliar estos registros; no se atribuye todavía a un reloj incorrecto.
+
+| Observación de la salida | Interpretación |
+| --- | --- |
+| Python 3.14.6 y CodeCarbon 3.3.3 | Versiones reportadas por el tracker. |
+| CPU no reconocida en su catálogo | CodeCarbon eligió la referencia de 4 W por hilo: 8 W para los dos hilos reportados. |
+| CPU Tracking Method: `cpu_load` | Método final estimado a partir de actividad; los 8 W no son consumo medido ni potencia instantánea observada. |
+| RAM power estimation model | Energía de RAM modelada. |
+| No GPU found / GPU count 0 | El tracker no detectó GPU para medir; no demuestra ausencia física de gráficos. |
+| `require_hardware=true` y salida 2 | El ejecutor rechazó el método estimado durante setup, antes de `energy.start()`. No se recibió una medición energética válida. |
+| Aviso `save_to_*` obsoleto | Advertencia de API futura; no causó este rechazo. |
+| Anuncio de ruta `emissions.csv` | La ruta anunciada no acredita que exista un CSV con medición válida. |
+
+Se conservan una transcripción normalizada y metadatos bajo `experimentos/local/evidencias/SRV01/E003_20261128_001042_*`, excluidos de Git. El log original y su hash siguen en el servidor y no se recibieron como archivos. Este resultado no constituye un ahorro ni una evaluación de configuraciones SQL.
+
+Se mantiene el criterio hardware. Cambiarlo o introducir manualmente un TDP no convertiría el modelo en una medición. La documentación de [CodeCarbon](https://docs.codecarbon.io/latest/explanation/accuracy/) distingue esos alcances; los errores observados allí en otras CPU no cuantifican el error del A9-9425.
+
+### Comprobaciones siguientes y alternativas
+
+La salida demuestra que el sondeo automático de SRV01 no consiguió un backend hardware. No basta para atribuir la causa exclusivamente al sistema operativo o concluir que instalar Windows 11 resolvería el problema. La implementación de [EMI en CodeCarbon 3.3.3](https://github.com/mlco2/codecarbon/blob/v3.3.3/codecarbon/core/windows_emi.py) permite consultar interfaces y lectura directamente.
+
+Desde la misma terminal CMD por SSH, con el Python preparado:
+
+```cmd
+"C:\TesisEnergia\.venv\Scripts\python.exe" -c "from codecarbon.core.windows_emi import list_emi_device_paths, is_emi_available; print('Dispositivos EMI:', list_emi_device_paths()); print('Lectura CPU disponible:', is_emi_available())"
+```
+
+Guardar también fecha con offset y zona:
+
+```cmd
+powershell.exe -NoLogo -NoProfile -NonInteractive -Command "Get-Date -Format o; Get-TimeZone | Select-Object -ExpandProperty Id"
+```
+
+Una lista vacía junto con `False` indica que esta consulta tampoco consigue interfaces/lecturas utilizables en la configuración actual. Una lista con `False` exige examinar canales y acceso; `True` requiere un sondeo con avance de contador antes de darlo por validado.
+
+El usuario informó que **no tiene medidor externo**. Quedan como alternativas instrumentar el equipo con una referencia externa adecuada si se consigue, utilizar otro equipo que exponga contadores comprobables, o limitar una fase a estimaciones claramente etiquetadas. La última opción no acredita ahorro eléctrico real y no se activó automáticamente. Un medidor externo requeriría definir su resolución, registro temporal y frontera, y adaptar el ejecutor: su integración todavía no está implementada.
+
+### Detección preliminar en la PC de desarrollo DEV01
+
+Se consultó el inventario local existente del 25 de noviembre: Windows 11 Pro, build 26200, AMD Ryzen 5 5600X, seis núcleos y doce CPU lógicas, RAM reportada 34.283.065.344 bytes. En una consulta local posterior a E003 con CodeCarbon 3.3.3, `list_emi_device_paths()` devolvió seis interfaces e `is_emi_available()` resultó `True`.
+
+Esta consulta fue ejecutada por el asistente en DEV01, no en SRV01. No se modificaron SQL Server ni sus instancias. Se guarda como `experimentos/local/evidencias/DEV01/deteccion_emi_preliminar_2026-11-27.json`. El número de interfaces no equivale a seis medidas independientes de energía. Faltan sondeo de avance, caracterización, alcance y exactitud; no se ha ejecutado un benchmark ni decidido trasladar las mediciones.
+
+DEV01 es una alternativa concreta a evaluar, conservando las instancias SQL existentes y preparando, si se elige, un entorno aislado. El instalador actual de la instancia SQL está limitado a Windows Server; usar Windows 11 para ejecución requeriría adaptar y verificar ese paso antes de instalar. No se presenta como un cambio de rol ya realizado.
 
 ## Forma de actualizar cada hito
 
