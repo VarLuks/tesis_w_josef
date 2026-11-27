@@ -11,8 +11,8 @@ Actualizada el 27 de noviembre de 2026. Esta bitácora registra hechos observado
 | Código y documentación iniciales en GitHub | Confirmado | Rama `main`, commit inicial `115cd5dd5342fd1c99e0bc91a96ecd4594237925`. |
 | Pruebas del software y simulación en desarrollo | Antecedente de validación del software | Se verificaron 42 pruebas y una simulación A–F. No son mediciones de SQL ni de energía. Las carpetas históricas de simulación no estaban presentes en `Desktop\Resultados` en la revisión actual; no se regeneraron ni se utilizan como evidencia experimental. |
 | Inventario del servidor físico SRV01 | Reportado y revisado | E001. JSON generado en el servidor y contenido pegado por el usuario. El archivo original permanece en ese equipo. |
-| Preparación de dependencias en SRV01 | Primer intento fallido; reintento pendiente | E002. El usuario reportó un `SyntaxError` al comprobar Python. Se reprodujo y corrigió localmente en PowerShell 5.1; todavía no se confirmó la preparación completa en SRV01. |
-| Identificación del mecanismo energético | Pendiente | No se ha recibido un sondeo de CodeCarbon del servidor. |
+| Preparación de dependencias en SRV01 | Completada según salida reportada | E002, intento 02. Se recibieron los mensajes de instalación, consistencia y finalización. Los archivos originales del perfil y manifiesto siguen pendientes de inspección. |
+| Identificación del mecanismo energético | Próximo paso E003 | No se ha recibido un sondeo de CodeCarbon del servidor. La preparación completa no demuestra disponibilidad de contadores. |
 | Instalación de SQL Server | Pendiente | En E001 no hay instancias ni servicios SQL. |
 | Dataset, calibración y mediciones reales | Pendiente | No existen resultados reales recibidos del nuevo servidor. |
 
@@ -79,9 +79,41 @@ El 27 de noviembre de 2026 el usuario reportó que la comprobación de versión 
 
 Se reprodujo el error ejecutando el preparador real, perfil Desarrollo, con Windows PowerShell 5.1 en la PC de desarrollo: salida 1 y el mismo código sin comillas. La corrección envía las consultas Python por entrada estándar en lugar de argumentos `-c`, conserva el chequeo exacto de versión/x64 y distingue un fallo de consulta de una versión no admitida. Además reutiliza el Python ubicado en la raíz administrada si ya existe.
 
-La misma preparación de desarrollo, con las dependencias ya instaladas, terminó después con salida 0, `Python confirmado: 3.14.6|64`, `No broken requirements found` y `Perfil preparado`. No se instaló SQL ni se midió energía. Esta validación confirma la corrección del intercambio PowerShell/Python en desarrollo; la rama de preparación del servidor queda pendiente del reintento del usuario.
+La misma preparación de desarrollo, con las dependencias ya instaladas, terminó después con salida 0, `Python confirmado: 3.14.6|64`, `No broken requirements found` y `Perfil preparado`. No se instaló SQL ni se midió energía. Esta validación confirmó la corrección del intercambio PowerShell/Python en desarrollo; el reintento del servidor se registra a continuación.
 
-Antes de reintentar en SRV01, obtener el cambio con `git pull --ff-only` desde `C:\Proyectos\Tesis` y repetir el comando anterior. No se borra la raíz ni se modifican a mano versiones o hashes. Conservar el fallo del primer intento y la salida del siguiente por separado. La transcripción local del fallo está bajo `experimentos/local/evidencias/SRV01/E002_error_python_ps51_2026-11-27.json`.
+Se indicó obtener la corrección con `git pull --ff-only` desde `C:\Proyectos\Tesis` y repetir el comando anterior, conservando raíz y descargas. La transcripción local del fallo está bajo `experimentos/local/evidencias/SRV01/E002_error_python_ps51_2026-11-27.json`.
+
+### Segundo intento reportado como preparado
+
+El usuario compartió la salida final satisfactoria el 27 de noviembre de 2026. La lista reporta 40 paquetes instalados y coincide, normalizando los nombres, con las versiones de `requirements.win.lock.txt`. Incluye CodeCarbon 3.3.3 y pyodbc 5.5.0. Se recibió `No broken requirements found.`, que informa consistencia de dependencias; no valida el sensor ni la conexión SQL.
+
+La salida también reporta los cinco artefactos verificados: Temurin 21.0.13.1+2, YCSB JDBC 0.17.0, driver JDBC 13.6.2, archivo de autenticación nativa y fuente `JdbcDBClient.java`. La compilación del parche terminó con cuatro advertencias relativas a `-source 8`/`-target 8` y bootstrap classpath; el instalador continuó hasta generar el recibo. No se interpretan como errores de compilación.
+
+| Evidencia reportada | Resultado |
+| --- | --- |
+| Dependencias Python | Instaladas, comprobación de consistencia sin problemas reportados. |
+| Herramientas portables | Instaladas; manifiesto en `C:\TesisEnergia\herramientas\instalacion.json`. |
+| Perfil del servidor | Preparado en `C:\Proyectos\Tesis\experimentos\local\servidor.json`. |
+| Estado de E002 | Preparación completada según la salida compartida. |
+| Evidencia pendiente | Originales de manifiesto, perfil y freeze; hora de inicio/fin y commit efectivo de este intento. La corrección de referencia es `a794fe1`, pero el commit del servidor no se recibió de nuevo. |
+
+Se conservan por separado `E002_intento_02_salida_reportada_2026-11-27.txt` y `E002_intento_02_preparado_2026-11-27.json` bajo la carpeta local de evidencias de SRV01, excluida de Git. Son registros del mensaje, no copias verificadas de los archivos originales del servidor.
+
+## Próximo hito E003 Identificación del mecanismo energético
+
+**Objetivo:** identificar el backend de CPU que CodeCarbon logra utilizar en SRV01 y comprobar una lectura preliminar. Este paso es independiente de la instalación SQL, por lo que se hace antes de descargar e instalar el motor.
+
+Desde la misma sesión SSH:
+
+```cmd
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:\Proyectos\Tesis\experimentos\lab.ps1" -Perfil Servidor -Accion sensor -Ejecutar
+```
+
+El sondeo espera como mínimo 15 segundos una vez iniciado el tracker; la inicialización puede agregar tiempo. Mantener el equipo sin otras tareas pesadas durante este paso y conservar toda la salida, incluidos avisos. El perfil inicial exige contador hardware de CPU: si se detecta `cpu_load` o `constant`, se detiene y se registra ese diagnóstico para decidir cómo medir. No se cambia el requisito para presentar estimaciones como mediciones hardware.
+
+Si termina bien, conservar `C:\TesisEnergia\sensor.json` y la carpeta recién creada bajo `C:\TesisEnergia\sensores`, con `codecarbon.log` y `emissions.csv`. Revisar backend, `hardware_cpu`, duración, energía CPU/RAM/GPU, energía total, intervalo y coincidencia de equipo/código. Si falla, conservar el log de la carpeta del sondeo y el error final aunque no exista `sensor.json`.
+
+Una lectura positiva y un backend reconocido no certifican exactitud ni consumo en el enchufe. Después se revisarán comportamiento bajo carga, repetibilidad, alcance y referencia externa si se dispone.
 
 ## Forma de actualizar cada hito
 
